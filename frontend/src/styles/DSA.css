@@ -1,0 +1,1045 @@
+/* ========================================
+   DSA PRACTICE PAGE
+======================================== */
+
+.dsa-page {
+  width: 100%;
+  color: var(--learn-text);
+}
+
+/* ========================================
+   STATISTICS
+======================================== */
+
+.dsa-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+
+  margin-bottom: 22px;
+}
+
+.dsa-stat-card {
+  min-width: 0;
+
+  padding: 20px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 10px;
+
+  transition: border-color 0.2s ease;
+}
+
+.dsa-stat-card:hover {
+  border-color: rgba(141, 162, 237, 0.4);
+}
+
+.dsa-stat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin-bottom: 14px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.dsa-stat-heading svg {
+  color: var(--learn-accent);
+  flex-shrink: 0;
+}
+
+.dsa-stat-card strong {
+  display: block;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 28px;
+  font-weight: 600;
+
+  color: var(--learn-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dsa-stat-card .dsa-stat-success {
+  color: var(--learn-success);
+}
+
+/* ========================================
+   OVERALL PROGRESS
+======================================== */
+
+.dsa-overall-progress {
+  margin-bottom: 28px;
+}
+
+.dsa-progress-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-bottom: 10px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.dsa-progress-heading strong {
+  color: var(--learn-accent);
+  font-weight: 600;
+}
+
+.dsa-overall-progress .learn-progress {
+  height: 5px;
+}
+
+/* ========================================
+   SEARCH
+======================================== */
+
+.dsa-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+
+  margin-bottom: 18px;
+}
+
+.dsa-search-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  flex: 1;
+  min-width: 0;
+
+  padding: 0 15px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 9px;
+
+  transition: border-color 0.2s ease;
+}
+
+.dsa-search-box:focus-within {
+  border-color: var(--learn-accent);
+}
+
+.dsa-search-box > svg {
+  color: var(--learn-muted);
+  flex-shrink: 0;
+}
+
+.dsa-search-box input {
+  width: 100%;
+  min-width: 0;
+
+  padding: 14px 0;
+
+  background: transparent;
+  border: none;
+  outline: none;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+}
+
+.dsa-search-box input:focus-visible {
+  outline: none;
+}
+
+.dsa-search-box input::placeholder {
+  color: #737b8a;
+}
+
+.dsa-clear-btn {
+  display: grid;
+  place-items: center;
+
+  padding: 5px;
+
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+
+  color: var(--learn-muted);
+  cursor: pointer;
+}
+
+.dsa-clear-btn:hover {
+  color: var(--learn-text);
+  background: var(--learn-hover);
+}
+
+/* ========================================
+   FILTER SECTION
+======================================== */
+
+.dsa-filters {
+  padding: 22px;
+
+  margin-bottom: 26px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+}
+
+.dsa-filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-bottom: 20px;
+}
+
+.dsa-filter-heading > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  color: var(--learn-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsa-filter-heading svg {
+  color: var(--learn-accent);
+}
+
+.dsa-filter-group {
+  margin-bottom: 18px;
+}
+
+.dsa-filter-group:last-child {
+  margin-bottom: 0;
+}
+
+.dsa-filter-label {
+  display: block;
+
+  margin-bottom: 10px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsa-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dsa-chip {
+  padding: 8px 13px;
+
+  background: var(--learn-bg);
+  border: 1px solid var(--learn-border);
+  border-radius: 7px;
+
+  color: var(--learn-muted);
+
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.dsa-chip:hover {
+  background: var(--learn-hover);
+  color: var(--learn-text);
+}
+
+.dsa-chip.active {
+  background: rgba(141, 162, 237, 0.1);
+  border-color: rgba(141, 162, 237, 0.6);
+
+  color: var(--learn-accent);
+}
+
+.dsa-chip.difficulty-easy.active {
+  color: var(--learn-success);
+  border-color: var(--learn-success);
+  background: rgba(107, 201, 165, 0.08);
+}
+
+.dsa-chip.difficulty-medium.active {
+  color: var(--learn-warning);
+  border-color: var(--learn-warning);
+  background: rgba(229, 189, 120, 0.08);
+}
+
+.dsa-chip.difficulty-hard.active {
+  color: var(--learn-danger);
+  border-color: var(--learn-danger);
+  background: rgba(239, 133, 133, 0.08);
+}
+
+.dsa-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px 0;
+
+  background: transparent;
+  border: none;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+
+  cursor: pointer;
+}
+
+.dsa-reset-btn:hover {
+  color: var(--learn-accent);
+}
+
+/* ========================================
+   PROBLEM POSITION
+======================================== */
+
+.dsa-position {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  margin-bottom: 14px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.dsa-position span:last-child {
+  color: var(--learn-accent);
+}
+
+/* ========================================
+   MAIN PROBLEM CARD
+======================================== */
+
+.dsa-problem-card {
+  overflow: hidden;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 14px;
+
+  margin-bottom: 22px;
+}
+
+.dsa-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  padding: 18px 26px;
+
+  border-bottom: 1px solid var(--learn-border);
+}
+
+.dsa-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.dsa-problem-number {
+  color: var(--learn-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsa-topic-badge {
+  padding: 5px 10px;
+
+  background: rgba(141, 162, 237, 0.1);
+  color: var(--learn-accent);
+
+  border-radius: 6px;
+
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* ========================================
+   SOLVED BUTTON
+======================================== */
+
+.dsa-solved-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  padding: 9px 13px;
+
+  background: transparent;
+  border: 1px solid rgba(107, 201, 165, 0.4);
+  border-radius: 7px;
+
+  color: var(--learn-success);
+
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.dsa-solved-btn:hover {
+  background: rgba(107, 201, 165, 0.08);
+  border-color: var(--learn-success);
+}
+
+.dsa-solved-btn.solved {
+  background: rgba(107, 201, 165, 0.12);
+  border-color: var(--learn-success);
+}
+
+.dsa-solved-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* ========================================
+   PROBLEM CONTENT
+======================================== */
+
+.dsa-card-body {
+  padding: 28px 26px;
+}
+
+.dsa-problem-title {
+  margin: 0 0 26px;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(24px, 4vw, 30px);
+  font-weight: 600;
+
+  color: var(--learn-text);
+
+  letter-spacing: -0.6px;
+  line-height: 1.4;
+
+  overflow-wrap: anywhere;
+}
+
+.dsa-content-section {
+  margin-bottom: 26px;
+}
+
+.dsa-content-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+
+  margin: 0 0 12px;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dsa-content-heading svg {
+  color: var(--learn-accent);
+  flex-shrink: 0;
+}
+
+.dsa-problem-text {
+  margin: 0;
+
+  color: var(--learn-text);
+  font-size: 14px;
+  line-height: 1.9;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   APPROACH SECTION
+======================================== */
+
+.dsa-approach {
+  margin-bottom: 24px;
+  padding: 20px;
+
+  background: var(--learn-bg);
+  border: 1px solid var(--learn-border);
+  border-left: 3px solid var(--learn-accent);
+  border-radius: 8px;
+}
+
+.dsa-approach p {
+  margin: 0;
+
+  color: var(--learn-muted);
+  font-size: 14px;
+  line-height: 1.85;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   COMPLEXITY CARDS
+======================================== */
+
+.dsa-complexity-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+
+  margin-bottom: 24px;
+}
+
+.dsa-complexity-card {
+  min-width: 0;
+
+  padding: 18px;
+
+  background: var(--learn-bg);
+  border: 1px solid var(--learn-border);
+  border-radius: 9px;
+}
+
+.dsa-complexity-card > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin-bottom: 12px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.dsa-complexity-card svg {
+  flex-shrink: 0;
+}
+
+.dsa-complexity-card code {
+  color: var(--learn-accent);
+
+  font-family: "JetBrains Mono", monospace;
+  font-size: 18px;
+  font-weight: 500;
+
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   SOLUTION TOGGLE
+======================================== */
+
+.dsa-solution-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  width: 100%;
+  padding: 14px 18px;
+
+  background: rgba(141, 162, 237, 0.08);
+  border: 1px solid rgba(141, 162, 237, 0.2);
+  border-radius: 8px;
+
+  color: var(--learn-accent);
+
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.dsa-solution-toggle:hover {
+  background: rgba(141, 162, 237, 0.14);
+  border-color: rgba(141, 162, 237, 0.5);
+}
+
+/* ========================================
+   CODE SOLUTION
+======================================== */
+
+.dsa-solution-wrapper {
+  overflow: hidden;
+}
+
+.dsa-code-panel {
+  overflow: hidden;
+
+  margin-top: 20px;
+
+  background: #090c11;
+  border: 1px solid var(--learn-border);
+  border-radius: 10px;
+}
+
+.dsa-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  padding: 13px 18px;
+
+  background: var(--learn-surface);
+  border-bottom: 1px solid var(--learn-border);
+}
+
+.dsa-code-header > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsa-code-header > span svg {
+  color: var(--learn-accent);
+}
+
+.dsa-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 7px 10px;
+
+  background: transparent;
+  border: 1px solid var(--learn-border);
+  border-radius: 6px;
+
+  color: var(--learn-muted);
+  font-size: 11px;
+
+  cursor: pointer;
+
+  transition: all 0.2s ease;
+}
+
+.dsa-copy-btn:hover {
+  color: var(--learn-accent);
+  border-color: var(--learn-accent);
+}
+
+.dsa-copy-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dsa-code-block {
+  max-width: 100%;
+
+  margin: 0;
+  padding: 22px;
+
+  overflow-x: auto;
+
+  background: #090c11;
+  color: #c9d4ed;
+
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px;
+  line-height: 1.85;
+
+  tab-size: 4;
+  white-space: pre;
+
+  scrollbar-width: thin;
+  scrollbar-color: #343c4d #090c11;
+}
+
+.dsa-code-block code {
+  padding: 0;
+
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* ========================================
+   TAGS
+======================================== */
+
+.dsa-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  margin-top: 24px;
+}
+
+.dsa-tag {
+  padding: 5px 10px;
+
+  background: var(--learn-surface);
+  border: 1px solid var(--learn-border);
+  border-radius: 5px;
+
+  color: var(--learn-muted);
+  font-size: 11px;
+
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   CARD FOOTER
+======================================== */
+
+.dsa-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  padding: 15px 26px;
+
+  border-top: 1px solid var(--learn-border);
+
+  font-size: 11px;
+}
+
+.dsa-seen-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  color: var(--learn-muted);
+}
+
+.dsa-completed-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  color: var(--learn-success);
+}
+
+/* ========================================
+   NAVIGATION
+======================================== */
+
+.dsa-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  margin-bottom: 24px;
+}
+
+.dsa-navigation .learn-btn {
+  min-width: 115px;
+}
+
+.dsa-page-count {
+  color: var(--learn-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ========================================
+   JUMP TO PROBLEM
+======================================== */
+
+.dsa-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+
+  margin: 26px 0 30px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.dsa-jump label {
+  flex-shrink: 0;
+}
+
+.dsa-jump select {
+  width: 100%;
+  max-width: 280px;
+  min-width: 0;
+
+  padding: 11px 14px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 7px;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+
+  outline: none;
+  cursor: pointer;
+}
+
+.dsa-jump select:focus {
+  border-color: var(--learn-accent);
+}
+
+/* ========================================
+   LEARNING TIP
+======================================== */
+
+.dsa-learning-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 17px 20px;
+
+  background: rgba(141, 162, 237, 0.04);
+  border: 1px solid rgba(141, 162, 237, 0.12);
+  border-radius: 9px;
+}
+
+.dsa-learning-tip svg {
+  flex-shrink: 0;
+
+  margin-top: 2px;
+
+  color: var(--learn-accent);
+}
+
+.dsa-learning-tip p {
+  margin: 0;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  line-height: 1.85;
+}
+
+/* ========================================
+   ERROR AND EMPTY STATES
+======================================== */
+
+.dsa-inline-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin: 10px 0 18px;
+
+  color: var(--learn-danger);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.dsa-inline-error svg {
+  flex-shrink: 0;
+}
+
+.dsa-empty {
+  padding: 50px 24px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+
+  text-align: center;
+}
+
+.dsa-empty > svg {
+  margin-bottom: 14px;
+
+  color: var(--learn-accent);
+}
+
+.dsa-empty h3 {
+  margin: 0 0 12px;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+
+  color: var(--learn-text);
+}
+
+.dsa-empty p {
+  margin: 0 0 22px;
+
+  color: var(--learn-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* ========================================
+   RESPONSIVE DESIGN
+======================================== */
+
+@media (max-width: 700px) {
+
+  .dsa-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .dsa-stat-card {
+    padding: 17px;
+  }
+
+  .dsa-stat-card strong {
+    font-size: 26px;
+  }
+
+  .dsa-filters {
+    padding: 18px;
+  }
+
+  .dsa-chip {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .dsa-card-header {
+    padding: 16px 18px;
+  }
+
+  .dsa-card-body {
+    padding: 24px 18px;
+  }
+
+  .dsa-problem-title {
+    font-size: 25px;
+  }
+
+  .dsa-problem-text {
+    font-size: 13px;
+  }
+
+  .dsa-approach {
+    padding: 16px;
+  }
+
+  .dsa-approach p {
+    font-size: 13px;
+  }
+
+  .dsa-complexity-card {
+    padding: 15px;
+  }
+
+  .dsa-complexity-card > div {
+    font-size: 11px;
+  }
+
+  .dsa-complexity-card code {
+    font-size: 16px;
+  }
+
+  .dsa-card-footer {
+    padding: 14px 18px;
+  }
+
+  .dsa-code-block {
+    padding: 17px;
+    font-size: 12px;
+  }
+
+  .dsa-navigation .learn-btn {
+    min-width: 0;
+    padding: 11px 15px;
+    font-size: 12px;
+  }
+
+  .dsa-learning-tip {
+    padding: 15px;
+  }
+}
+
+@media (max-width: 450px) {
+
+  .dsa-search-row {
+    gap: 8px;
+  }
+
+  .dsa-search-box {
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .dsa-search-box input {
+    font-size: 11px;
+  }
+
+  .dsa-search-row .learn-btn {
+    padding: 10px 14px;
+  }
+
+  .dsa-position {
+    font-size: 10px;
+  }
+
+  .dsa-complexity-grid {
+    gap: 10px;
+  }
+
+  .dsa-complexity-card {
+    padding: 12px;
+  }
+
+  .dsa-complexity-card > div {
+    align-items: flex-start;
+  }
+
+  .dsa-complexity-card code {
+    font-size: 15px;
+  }
+
+  .dsa-card-header {
+    gap: 14px;
+  }
+
+  .dsa-jump select {
+    max-width: 220px;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .dsa-page * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+}

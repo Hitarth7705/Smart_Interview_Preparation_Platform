@@ -1,205 +1,477 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import Navbar from "../components/Navbar";
+import { motion, useReducedMotion } from "framer-motion";
+
+import {
+  BookOpen,
+  BrainCircuit,
+  Terminal,
+  ClipboardList,
+  RefreshCw,
+  User,
+  CheckCircle2,
+  ArrowUpRight,
+  ArrowRight,
+  BarChart3,
+  GraduationCap,
+} from "lucide-react";
+
+import LearningLayout from "../components/LearningLayout";
 import API_BASE from "../config";
+import "../styles/Dashboard.css";
 
 const API = `${API_BASE}/api/profile`;
 
-export default function Dashboard() {
-  const navigate = useNavigate();
-  const [stats, setStats] = useState(null);
-  const [user, setUser] = useState(null);
+// ========================================
+// Learning Modules
+// ========================================
 
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) { navigate("/login"); return; }
+const modules = [
+  {
+    title: "Interview Questions",
+    description:
+      "Explore technical interview questions and strengthen your fundamental concepts.",
+    icon: BookOpen,
+    path: "/questions",
+    button: "Explore questions",
+  },
+  {
+    title: "DSA Practice",
+    description:
+      "Practice data structures and algorithms with detailed solutions and complexity analysis.",
+    icon: BrainCircuit,
+    path: "/dsa",
+    button: "Practice problems",
+  },
+  {
+    title: "Coding Practice",
+    description:
+      "Write, compile and execute programs in an interactive coding environment.",
+    icon: Terminal,
+    path: "/coding",
+    button: "Start coding",
+  },
+  {
+    title: "MCQ Quiz",
+    description:
+      "Evaluate your technical knowledge with multiple-choice questions and proctored quizzes.",
+    icon: ClipboardList,
+    path: "/quiz",
+    button: "Start quiz",
+  },
+  {
+    title: "Spaced Repetition",
+    description:
+      "Review important concepts using the SM-2 algorithm and improve long-term memory.",
+    icon: RefreshCw,
+    path: "/srs-practice",
+    button: "Start revision",
+    secondaryPath: "/srs-stats",
+    secondaryButton: "View statistics",
+  },
+  {
+    title: "Your Profile",
+    description:
+      "Monitor your preparation journey, completed questions and overall learning progress.",
+    icon: User,
+    path: "/profile",
+    button: "View profile",
+  },
+];
 
-    // Try to load stored user info immediately
-    try {
-      const stored = JSON.parse(localStorage.getItem("user") || "{}");
-      if (stored.name) setUser(stored);
-    } catch (_) {}
+// ========================================
+// Progress Card Component
+// ========================================
 
-    // Fetch live stats from profile API
-    fetch(API, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.user) {
-          setUser(data.user);
-          setStats(data);
-        }
-      })
-      .catch(() => {});
-  }, [navigate]);
+function ProgressCard({
+  icon: Icon,
+  label,
+  value,
+  total,
+  description,
+}) {
+  const percentage =
+    total > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round((value / total) * 100))
+        )
+      : 0;
 
- /*  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    navigate("/login");
-  }; */
+  const reduceMotion = useReducedMotion();
 
   return (
-    <div style={styles.page}>
-    <Navbar />
-      <div style={styles.container}>
-  <h2 className="page-title">Dashboard</h2>
+    <div className="dashboard-stat-card">
 
-  <h2>
-    Welcome{user ? `, ${user.name}` : ""} 🎉
-  </h2>
-        {/* Stats Cards */}
-        <div style={styles.cards}>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>Questions Seen</h3>
-            <p style={styles.cardValue}>
-              {stats ? `${stats.questions.seen} / ${stats.questions.total}` : "—"}
-            </p>
-          </div>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>DSA Seen</h3>
-            <p style={styles.cardValue}>
-              {stats ? `${stats.dsa.seen} / ${stats.dsa.total}` : "—"}
-            </p>
-          </div>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>DSA Solved</h3>
-            <p style={{ ...styles.cardValue, color: "#16a34a" }}>
-              {stats ? `${stats.dsa.solved} / ${stats.dsa.total}` : "—"}
-            </p>
-          </div>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>MCQ Solved</h3>
-            <p style={{ ...styles.cardValue, color: "#0ea5e9" }}>
-              {stats ? `${stats.mcq.solved} / ${stats.mcq.total}` : "—"}
-            </p>
-          </div>
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>SRS Cards</h3>
-            <p style={{ ...styles.cardValue, color: "#8b5cf6" }}>
-              {user?.srsStats ? `${user.srsStats.totalCards}` : "—"}
-            </p>
-          </div>
-        </div>
-
-        {/* Interview Questions */}
-        <div style={styles.section}>
-          <h3 style={{ margin: "0 0 8px" }}>📚 Interview Questions</h3>
-          <p style={{ margin: "0 0 16px", color: "#555", fontSize: 14 }}>
-            100 curated questions across JavaScript, React, Node.js, CSS, HTML, Data Structures, Algorithms, System Design, Behavioral, and Database.
-          </p>
-          <Link to="/questions" style={styles.linkBtn("#11998e", "#38ef7d")}>
-            Open Interview Questions →
-          </Link>
-        </div>
-
-        {/* DSA Problems */}
-        <div style={styles.section}>
-          <h3 style={{ margin: "0 0 8px" }}>🧠 DSA Problems</h3>
-          <p style={{ margin: "0 0 16px", color: "#555", fontSize: 14 }}>
-            50 curated DSA problems covering Arrays, Strings, Linked Lists, Trees, Graphs, DP, and more — with full solutions and complexity analysis.
-          </p>
-          <Link to="/dsa" style={styles.linkBtn("#6366f1", "#8b5cf6")}>
-            Open DSA Problems →
-          </Link>
-        </div>
-
-        {/* MCQ Quiz */}
-        <div style={styles.section}>
-          <h3 style={{ margin: "0 0 8px" }}>🎯 MCQ Quiz</h3>
-          <p style={{ margin: "0 0 16px", color: "#555", fontSize: 14 }}>
-            50 multiple-choice questions across 10 categories (Arrays, Strings, Trees, Graphs, DP, Sorting, Linked Lists, Stacks, Hashing, System Design) with detailed explanations.
-          </p>
-          <Link to="/quiz" style={styles.linkBtn("#0ea5e9", "#06b6d4")}>
-            Start MCQ Quiz →
-          </Link>
-        </div>
-
-        {/* Spaced Repetition System */}
-        <div style={styles.section}>
-          <h3 style={{ margin: "0 0 8px" }}>🔁 Spaced Repetition System (SRS)</h3>
-          <p style={{ margin: "0 0 16px", color: "#555", fontSize: 14 }}>
-            Intelligently review interview questions scheduled by the SuperMemo SM-2 algorithm. Rate recall quality (0-5) to optimize long-term memory retention.
-          </p>
-          <div style={{ display: "flex", gap: "10px" }}>
-            <Link to="/srs-practice" style={styles.linkBtn("#667eea", "#764ba2")}>
-              Practice Due Cards →
-            </Link>
-            <Link to="/srs-stats" style={styles.linkBtn("#9f7aea", "#b794f4")}>
-              View SRS Stats →
-            </Link>
-          </div>
-        </div>
-
-        {/* Profile shortcut */}
-        <div style={styles.section}>
-          <h3 style={{ margin: "0 0 8px" }}>👤 Your Profile</h3>
-          <p style={{ margin: "0 0 16px", color: "#555", fontSize: 14 }}>
-            View your progress across all question types and track how many you've seen and solved.
-          </p>
-          <Link to="/profile" style={styles.linkBtn("#f97316", "#fb923c")}>
-            View Profile →
-          </Link>
-        </div>
+      <div className="dashboard-stat-icon">
+        <Icon size={19} strokeWidth={1.8} />
       </div>
+
+      <p className="dashboard-stat-label">
+        {label}
+      </p>
+
+      <div className="dashboard-stat-value">
+        <span>{value ?? "—"}</span>
+
+        {total != null && (
+          <small>/ {total}</small>
+        )}
+      </div>
+
+      {total != null && value != null ? (
+        <>
+          <div
+            className="dashboard-progress-track"
+            role="progressbar"
+            aria-label={label}
+            aria-valuenow={percentage}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <motion.div
+              className="dashboard-progress-fill"
+              initial={{
+                width: reduceMotion
+                  ? `${percentage}%`
+                  : 0,
+              }}
+              animate={{
+                width: `${percentage}%`,
+              }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.6,
+                ease: "easeOut",
+              }}
+            />
+          </div>
+
+          <span className="dashboard-progress-text">
+            {percentage}% completed
+          </span>
+        </>
+      ) : (
+        <span className="dashboard-progress-text">
+          {description || "Progress unavailable"}
+        </span>
+      )}
+
     </div>
   );
 }
 
-const styles = {
-  page: { margin: 0, fontFamily: "Arial, sans-serif", backgroundColor: "#f4f6f8", minHeight: "100vh" },
-  navbar: {
-    backgroundColor: "#1e293b",
-    color: "white",
-    padding: "15px 20px",
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  profileBtn: {
-    color: "white",
-    textDecoration: "none",
-    padding: "7px 14px",
-    border: "1px solid rgba(255,255,255,0.3)",
-    borderRadius: 5,
-    fontSize: 13,
-  },
-  logoutBtn: {
-    backgroundColor: "#ef4444",
-    color: "white",
-    border: "none",
-    padding: "8px 15px",
-    cursor: "pointer",
-    borderRadius: 5,
-    fontSize: 14,
-  },
-  container: { padding: "20px" },
-  cards: { display: "flex", gap: "20px", marginBottom: "20px", flexWrap: "wrap" },
-  card: {
-    flex: 1,
-    minWidth: "150px",
-    background: "white",
-    padding: "20px",
-    borderRadius: "10px",
-    boxShadow: "0px 2px 5px rgba(0,0,0,0.1)",
-  },
-  cardTitle: { margin: 0, color: "#555", fontSize: "14px" },
-  cardValue: { fontSize: "22px", fontWeight: "bold", margin: "8px 0 0" },
-  section: {
-    background: "white",
-    padding: "20px",
-    borderRadius: "10px",
-    marginBottom: "20px",
-    boxShadow: "0px 2px 5px rgba(0,0,0,0.1)",
-  },
-  linkBtn: (c1, c2) => ({
-    display: "inline-block",
-    padding: "10px 22px",
-    background: `linear-gradient(135deg, ${c1}, ${c2})`,
-    color: "white",
-    textDecoration: "none",
-    borderRadius: "8px",
-    fontWeight: "700",
-    fontSize: "14px",
-    boxShadow: `0 2px 8px ${c1}44`,
-  }),
-};
+// ========================================
+// Learning Module Card
+// ========================================
+
+function ModuleCard({ module, index }) {
+  const Icon = module.icon;
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <motion.article
+      className="dashboard-module-card"
+      initial={
+        reduceMotion
+          ? false
+          : { opacity: 0, y: 12 }
+      }
+      animate={{ opacity: 1, y: 0 }}
+      transition={{
+        duration: reduceMotion ? 0 : 0.35,
+        delay: reduceMotion ? 0 : index * 0.06,
+      }}
+    >
+
+      <div className="dashboard-module-icon">
+        <Icon size={24} strokeWidth={1.7} />
+      </div>
+
+      <h3>{module.title}</h3>
+
+      <p>{module.description}</p>
+
+      <div className="dashboard-module-actions">
+
+        <Link
+          to={module.path}
+          className="dashboard-module-link"
+        >
+          {module.button}
+          <ArrowUpRight size={16} />
+        </Link>
+
+        {module.secondaryPath && (
+          <Link
+            to={module.secondaryPath}
+            className="dashboard-secondary-link"
+          >
+            {module.secondaryButton}
+            <ArrowRight size={14} />
+          </Link>
+        )}
+
+      </div>
+
+    </motion.article>
+  );
+}
+
+// ========================================
+// Dashboard Page
+// ========================================
+
+export default function Dashboard() {
+  const navigate = useNavigate();
+
+  const [stats, setStats] = useState(null);
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      navigate("/login");
+      return;
+    }
+
+    // Load stored user information immediately
+
+    try {
+      const stored = JSON.parse(
+        localStorage.getItem("user") || "{}"
+      );
+
+      if (stored.name) {
+        setUser(stored);
+      }
+    } catch (_) {
+      // Ignore invalid stored user information
+    }
+
+    const controller = new AbortController();
+
+    // Fetch live statistics from existing API
+
+    const loadDashboard = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const response = await fetch(API, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+
+        if (response.status === 401) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+
+          navigate("/login");
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            "Unable to load dashboard statistics."
+          );
+        }
+
+        const data = await response.json();
+
+        if (data.user) {
+          setUser(data.user);
+          setStats(data);
+        } else {
+          throw new Error(
+            "Dashboard data is unavailable."
+          );
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setError(
+            "Unable to load your progress right now. You can still access the learning modules."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadDashboard();
+
+    return () => controller.abort();
+  }, [navigate]);
+
+  // ========================================
+  // Progress Statistics
+  // ========================================
+
+  const progressItems = [
+    {
+      icon: BookOpen,
+      label: "Questions Seen",
+      value: stats?.questions?.seen,
+      total: stats?.questions?.total,
+    },
+    {
+      icon: BrainCircuit,
+      label: "DSA Seen",
+      value: stats?.dsa?.seen,
+      total: stats?.dsa?.total,
+    },
+    {
+      icon: CheckCircle2,
+      label: "DSA Solved",
+      value: stats?.dsa?.solved,
+      total: stats?.dsa?.total,
+    },
+    {
+      icon: ClipboardList,
+      label: "MCQ Solved",
+      value: stats?.mcq?.solved,
+      total: stats?.mcq?.total,
+    },
+    {
+      icon: RefreshCw,
+      label: "SRS Cards",
+      value: user?.srsStats?.totalCards,
+      description: "Revision collection",
+    },
+  ];
+
+  return (
+    <LearningLayout
+      title={
+        user?.name
+          ? `Welcome back, ${user.name}!`
+          : "Welcome back!"
+      }
+      subtitle="Stay consistent. Every question brings you closer to your goal."
+      eyebrow="Your learning workspace"
+    >
+
+      <div className="dashboard">
+
+        {/* Progress Section */}
+
+        <section className="dashboard-section">
+
+          <div className="dashboard-section-header">
+
+            <div>
+              <h2>
+                <BarChart3 size={20} />
+                Your progress
+              </h2>
+
+              <p>
+                A quick overview of your preparation.
+              </p>
+            </div>
+
+            <Link
+              to="/profile"
+              className="dashboard-view-link"
+            >
+              View details
+              <ArrowRight size={15} />
+            </Link>
+
+          </div>
+
+          {error && (
+            <div
+              className="dashboard-error"
+              role="alert"
+            >
+              {error}
+            </div>
+          )}
+
+          <div
+            className="dashboard-stats-grid"
+            aria-busy={loading}
+          >
+
+            {loading ? (
+              Array.from({ length: 5 }).map((_, index) => (
+                <div
+                  className="dashboard-stat-card dashboard-skeleton"
+                  key={index}
+                  aria-hidden="true"
+                >
+                  <div className="skeleton-icon" />
+                  <div className="skeleton-label" />
+                  <div className="skeleton-value" />
+                  <div className="skeleton-line" />
+                </div>
+              ))
+            ) : (
+              progressItems.map((item) => (
+                <ProgressCard
+                  key={item.label}
+                  {...item}
+                />
+              ))
+            )}
+
+          </div>
+
+        </section>
+
+        {/* Learning Modules */}
+
+        <section className="dashboard-section">
+
+          <div className="dashboard-section-header">
+            <div>
+              <h2>
+                <GraduationCap size={22} />
+                Continue learning
+              </h2>
+
+              <p>
+                Choose a module and continue your
+                interview preparation.
+              </p>
+            </div>
+          </div>
+
+          <div className="dashboard-modules-grid">
+
+            {modules.map((module, index) => (
+              <ModuleCard
+                key={module.title}
+                module={module}
+                index={index}
+              />
+            ))}
+
+          </div>
+
+        </section>
+
+        {/* Minimal Footer */}
+
+        <footer className="dashboard-footer">
+          <p>
+            Learn. Practice. Improve. Repeat.
+          </p>
+
+          <span>
+            Smart Interview Preparation Platform
+          </span>
+        </footer>
+
+      </div>
+
+    </LearningLayout>
+  );
+}

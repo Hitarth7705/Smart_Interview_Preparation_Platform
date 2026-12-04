@@ -1,0 +1,477 @@
+/* ========================================
+   DASHBOARD
+======================================== */
+
+.dashboard {
+  width: 100%;
+  color: var(--learn-text);
+}
+
+.dashboard-section {
+  margin-bottom: 38px;
+}
+
+/* ========================================
+   SECTION HEADER
+======================================== */
+
+.dashboard-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  margin-bottom: 20px;
+}
+
+.dashboard-section-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  margin: 0 0 7px;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 21px;
+  font-weight: 600;
+
+  color: var(--learn-text);
+  letter-spacing: -0.4px;
+}
+
+.dashboard-section-header h2 svg {
+  color: var(--learn-accent);
+  flex-shrink: 0;
+}
+
+.dashboard-section-header p {
+  margin: 0;
+
+  color: var(--learn-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dashboard-view-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  color: var(--learn-accent);
+  font-size: 12px;
+  font-weight: 500;
+
+  text-decoration: none;
+  white-space: nowrap;
+
+  transition: color 0.2s ease;
+}
+
+.dashboard-view-link:hover {
+  color: #b5c2f6;
+}
+
+/* ========================================
+   STATISTICS GRID
+======================================== */
+
+.dashboard-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dashboard-stat-card {
+  min-width: 0;
+  min-height: 165px;
+
+  padding: 20px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+
+  transition: border-color 0.2s ease;
+}
+
+.dashboard-stat-card:hover {
+  border-color: rgba(141, 162, 237, 0.4);
+}
+
+.dashboard-stat-icon {
+  display: grid;
+  place-items: center;
+
+  width: 34px;
+  height: 34px;
+
+  margin-bottom: 14px;
+
+  background: rgba(141, 162, 237, 0.09);
+  color: var(--learn-accent);
+
+  border-radius: 8px;
+}
+
+.dashboard-stat-label {
+  margin: 0 0 8px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dashboard-stat-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+
+  margin-bottom: 15px;
+}
+
+.dashboard-stat-value > span {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 29px;
+  font-weight: 600;
+
+  color: var(--learn-text);
+
+  line-height: 1;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-stat-value small {
+  color: var(--learn-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ========================================
+   PROGRESS BAR
+======================================== */
+
+.dashboard-progress-track {
+  height: 4px;
+  width: 100%;
+
+  margin-bottom: 9px;
+
+  background: var(--learn-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.dashboard-progress-fill {
+  height: 100%;
+
+  background: var(--learn-accent);
+  border-radius: 10px;
+}
+
+.dashboard-progress-text {
+  display: block;
+
+  color: var(--learn-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ========================================
+   LEARNING MODULES
+======================================== */
+
+.dashboard-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.dashboard-module-card {
+  position: relative;
+
+  display: flex;
+  flex-direction: column;
+
+  min-width: 0;
+  min-height: 230px;
+
+  padding: 24px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.dashboard-module-card:hover {
+  background: var(--learn-surface);
+  border-color: rgba(141, 162, 237, 0.4);
+  transform: translateY(-3px);
+}
+
+.dashboard-module-icon {
+  display: grid;
+  place-items: center;
+
+  width: 46px;
+  height: 46px;
+
+  margin-bottom: 20px;
+
+  background: rgba(141, 162, 237, 0.09);
+  border: 1px solid rgba(141, 162, 237, 0.12);
+
+  color: var(--learn-accent);
+  border-radius: 10px;
+}
+
+.dashboard-module-card h3 {
+  margin: 0 0 10px;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+
+  color: var(--learn-text);
+  letter-spacing: -0.3px;
+}
+
+.dashboard-module-card p {
+  margin: 0 0 24px;
+
+  color: var(--learn-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* ========================================
+   MODULE LINKS
+======================================== */
+
+.dashboard-module-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+
+  margin-top: auto;
+}
+
+.dashboard-module-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  color: var(--learn-accent);
+
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+
+  transition: color 0.2s ease;
+}
+
+.dashboard-module-link svg {
+  transition: transform 0.2s ease;
+}
+
+.dashboard-module-link:hover {
+  color: #c2ccf7;
+}
+
+.dashboard-module-link:hover svg {
+  transform: translate(2px, -2px);
+}
+
+.dashboard-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  color: var(--learn-muted);
+  font-size: 11px;
+  text-decoration: none;
+
+  transition: color 0.2s ease;
+}
+
+.dashboard-secondary-link:hover {
+  color: var(--learn-accent);
+}
+
+/* ========================================
+   ERROR MESSAGE
+======================================== */
+
+.dashboard-error {
+  margin-bottom: 18px;
+  padding: 14px 18px;
+
+  background: rgba(239, 133, 133, 0.06);
+  border: 1px solid rgba(239, 133, 133, 0.2);
+
+  color: var(--learn-danger);
+
+  font-size: 13px;
+  line-height: 1.6;
+
+  border-radius: 8px;
+}
+
+/* ========================================
+   SKELETON LOADING
+======================================== */
+
+.dashboard-skeleton > div {
+  background: var(--learn-border);
+  border-radius: 5px;
+
+  animation: dashboardPulse 1.5s ease-in-out infinite;
+}
+
+.skeleton-icon {
+  width: 34px;
+  height: 34px;
+  margin-bottom: 16px;
+}
+
+.skeleton-label {
+  width: 70%;
+  height: 10px;
+  margin-bottom: 14px;
+}
+
+.skeleton-value {
+  width: 55%;
+  height: 25px;
+  margin-bottom: 18px;
+}
+
+.skeleton-line {
+  width: 100%;
+  height: 4px;
+}
+
+@keyframes dashboardPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ========================================
+   FOOTER
+======================================== */
+
+.dashboard-footer {
+  margin-top: 40px;
+  padding: 25px 10px 5px;
+
+  border-top: 1px solid var(--learn-border);
+  text-align: center;
+}
+
+.dashboard-footer p {
+  margin: 0 0 8px;
+
+  color: var(--learn-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dashboard-footer span {
+  color: #737b8a;
+  font-size: 11px;
+}
+
+/* ========================================
+   RESPONSIVE DESIGN
+======================================== */
+
+@media (max-width: 1050px) {
+  .dashboard-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-modules-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .dashboard-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .dashboard-modules-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .dashboard-stat-card {
+    min-height: 150px;
+    padding: 16px;
+  }
+
+  .dashboard-stat-value > span {
+    font-size: 26px;
+  }
+
+  .dashboard-module-card {
+    min-height: 200px;
+    padding: 20px;
+  }
+
+  .dashboard-section {
+    margin-bottom: 30px;
+  }
+
+  .dashboard-section-header {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .dashboard-section-header h2 {
+    font-size: 18px;
+  }
+
+  .dashboard-section-header p {
+    font-size: 12px;
+  }
+
+  .dashboard-view-link {
+    font-size: 11px;
+    padding-top: 4px;
+  }
+}
+
+@media (max-width: 350px) {
+  .dashboard-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-module-card:hover {
+    transform: none;
+  }
+
+  .dashboard-module-link:hover svg {
+    transform: none;
+  }
+
+  .dashboard-skeleton > div {
+    animation: none;
+  }
+}

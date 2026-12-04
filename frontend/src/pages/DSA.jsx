@@ -1,9 +1,52 @@
-import { useState, useEffect, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
+
 import { useNavigate } from "react-router-dom";
-import Navbar from "../components/Navbar";
+
+import {
+  motion,
+  AnimatePresence,
+  useReducedMotion,
+} from "framer-motion";
+
+import {
+  Search,
+  X,
+  BrainCircuit,
+  BookOpen,
+  CheckCircle2,
+  Circle,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  ArrowRight,
+  Lightbulb,
+  Clock,
+  Database,
+  Code2,
+  Copy,
+  Check,
+  Filter,
+  RotateCcw,
+  AlertCircle,
+  Layers,
+} from "lucide-react";
+
+import LearningLayout from "../components/LearningLayout";
 import API_BASE from "../config";
 
+import "../styles/DSA.css";
+
 const API_DSA = `${API_BASE}/api/dsa`;
+
+// ========================================
+// Topics and Difficulty
+// ========================================
 
 const TOPICS = [
   "All",
@@ -24,435 +67,1237 @@ const TOPICS = [
   "Bit Manipulation",
 ];
 
-const DIFFICULTY_COLORS = {
-  Easy:   { bg: "#dcfce7", text: "#15803d", border: "#86efac" },
-  Medium: { bg: "#fef9c3", text: "#a16207", border: "#fde047" },
-  Hard:   { bg: "#fee2e2", text: "#b91c1c", border: "#fca5a5" },
-};
+const DIFFICULTIES = [
+  "All",
+  "Easy",
+  "Medium",
+  "Hard",
+];
 
-const TOPIC_COLORS = {
-  Arrays: "#3b82f6",
-  Strings: "#8b5cf6",
-  "Linked Lists": "#ec4899",
-  "Stacks & Queues": "#f97316",
-  Trees: "#10b981",
-  Graphs: "#06b6d4",
-  "Dynamic Programming": "#6366f1",
-  "Sorting & Searching": "#f59e0b",
-  Recursion: "#84cc16",
-  Hashing: "#14b8a6",
-  Heaps: "#a855f7",
-  "Two Pointers": "#ef4444",
-  "Sliding Window": "#0ea5e9",
-  Backtracking: "#d946ef",
-  Greedy: "#22c55e",
-};
+// ========================================
+// Read Local Progress
+// ========================================
+
+function readProgress(key) {
+  try {
+    const data = JSON.parse(
+      localStorage.getItem(key) || "[]"
+    );
+
+    return new Set(
+      Array.isArray(data) ? data : []
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+// ========================================
+// Statistics Card
+// ========================================
+
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  success = false,
+}) {
+  return (
+    <div className="dsa-stat-card">
+
+      <div className="dsa-stat-heading">
+        <Icon size={17} strokeWidth={1.8} />
+        <span>{label}</span>
+      </div>
+
+      <strong
+        className={
+          success ? "dsa-stat-success" : ""
+        }
+      >
+        {value}
+      </strong>
+
+    </div>
+  );
+}
+
+// ========================================
+// DSA Practice Page
+// ========================================
 
 export default function DSA() {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
+
   const token = localStorage.getItem("token");
 
-  const [problems, setProblems]         = useState([]);
-  const [filtered, setFiltered]         = useState([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [loading, setLoading]           = useState(true);
-  const [error, setError]               = useState("");
-  const [showSolution, setShowSolution] = useState(false);
+  const [problems, setProblems] = useState([]);
+  const [currentIndex, setCurrentIndex] =
+    useState(0);
 
-  const [searchInput, setSearchInput]   = useState("");
-  const [searchError, setSearchError]   = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [progressError, setProgressError] =
+    useState("");
 
-  const [activeTopic, setActiveTopic]         = useState("All");
-  const [activeDifficulty, setActiveDifficulty] = useState("All");
+  const [showSolution, setShowSolution] =
+    useState(false);
 
-  const [seenSet, setSeenSet]     = useState(new Set());
-  const [solvedSet, setSolvedSet] = useState(new Set());
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState("");
 
-  // ── Fetch all DSA problems ────────────────────────────────────
+  const copyTimer = useRef(null);
+
+  // Search
+
+  const [searchInput, setSearchInput] =
+    useState("");
+
+  const [searchError, setSearchError] =
+    useState("");
+
+  // Filters
+
+  const [activeTopic, setActiveTopic] =
+    useState("All");
+
+  const [activeDifficulty, setActiveDifficulty] =
+    useState("All");
+
+  // Progress Tracking
+
+  const [seenSet, setSeenSet] = useState(
+    () => readProgress("dsaSeen")
+  );
+
+  const [solvedSet, setSolvedSet] = useState(
+    () => readProgress("dsaSolved")
+  );
+
+  const seenRef = useRef(seenSet);
+  const solvedRef = useRef(solvedSet);
+
+  const pendingSeen = useRef(new Set());
+  const pendingSolved = useRef(new Set());
+
+  const [savingSolved, setSavingSolved] =
+    useState(false);
+
+  // ========================================
+  // Handle Expired Session
+  // ========================================
+
+  const handleExpiredSession = useCallback(() => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+
+    navigate("/login");
+  }, [navigate]);
+
+  // ========================================
+  // Fetch DSA Problems
+  // ========================================
+
   useEffect(() => {
-    if (!token) { navigate("/login"); return; }
-    const load = async () => {
+    if (!token) {
+      navigate("/login");
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const loadProblems = async () => {
       try {
-        const res  = await fetch(API_DSA, { headers: { Authorization: `Bearer ${token}` } });
-        const data = await res.json();
-        if (res.ok) {
-          setProblems(data.problems);
-          setFiltered(data.problems);
-        } else {
-          setError("Could not load DSA problems.");
+        setLoading(true);
+        setError("");
+
+        const response = await fetch(API_DSA, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+        });
+
+        if (response.status === 401) {
+          handleExpiredSession();
+          return;
         }
-      } catch {
-        setError("Server unreachable. Make sure the backend is running.");
+
+        if (!response.ok) {
+          throw new Error(
+            "Could not load DSA problems."
+          );
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data.problems)) {
+          throw new Error(
+            "Invalid problem data."
+          );
+        }
+
+        setProblems(data.problems);
+
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          setError(
+            "Unable to load DSA problems. Please check your backend connection."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
-    // Load user progress from profile
-    const loadProgress = async () => {
-      try {
-        const res  = await fetch(`${API_BASE}/api/profile`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json();
-        if (data.dsa) {
-          setSeenSet(new Set(data.dsa.seen ? [] : [])); // reset
-          // We'll rely on backend; track locally for instant UI
-        }
-      } catch (_) {}
-    };
+    loadProblems();
 
-    // Also load local progress from localStorage for instant UI
-    try {
-      const localSeen   = JSON.parse(localStorage.getItem("dsaSeen")   || "[]");
-      const localSolved = JSON.parse(localStorage.getItem("dsaSolved") || "[]");
-      setSeenSet(new Set(localSeen));
-      setSolvedSet(new Set(localSolved));
-    } catch (_) {}
+    return () => controller.abort();
 
-    load();
-    loadProgress();
-  }, [navigate, token]);
+  }, [
+    navigate,
+    token,
+    handleExpiredSession,
+  ]);
 
-  // ── Re-apply filters ──────────────────────────────────────────
-  useEffect(() => {
-    let result = [...problems];
-    if (activeTopic !== "All")       result = result.filter((p) => p.topic === activeTopic);
-    if (activeDifficulty !== "All")  result = result.filter((p) => p.difficulty === activeDifficulty);
-    setFiltered(result);
-    setCurrentIndex(0);
-    setShowSolution(false);
-    setSearchError("");
-  }, [activeTopic, activeDifficulty, problems]);
+  // ========================================
+  // Apply Filters
+  // ========================================
 
-  // ── Mark seen when viewing a card ────────────────────────────
-  const markSeen = useCallback(async (dsaNumber) => {
-    if (seenSet.has(dsaNumber)) return;
-    const newSet = new Set(seenSet).add(dsaNumber);
-    setSeenSet(newSet);
-    localStorage.setItem("dsaSeen", JSON.stringify([...newSet]));
-    try {
-      await fetch(`${API_DSA}/seen/${dsaNumber}`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch (_) {}
-  }, [seenSet, token]);
+  const availableTopics = useMemo(() => {
+    return [
+      ...new Set([
+        ...TOPICS,
+        ...problems
+          .map((problem) => problem.topic)
+          .filter(Boolean),
+      ]),
+    ];
+  }, [problems]);
 
-  // ── Toggle solved ─────────────────────────────────────────────
-  const toggleSolved = useCallback(async (dsaNumber) => {
-    const isSolved = solvedSet.has(dsaNumber);
-    const newSolved = new Set(solvedSet);
-    if (isSolved) {
-      newSolved.delete(dsaNumber);
-      try {
-        await fetch(`${API_DSA}/solved/${dsaNumber}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch (_) {}
-    } else {
-      newSolved.add(dsaNumber);
-      const newSeen = new Set(seenSet).add(dsaNumber);
-      setSeenSet(newSeen);
-      localStorage.setItem("dsaSeen", JSON.stringify([...newSeen]));
-      try {
-        await fetch(`${API_DSA}/solved/${dsaNumber}`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch (_) {}
-    }
-    setSolvedSet(newSolved);
-    localStorage.setItem("dsaSolved", JSON.stringify([...newSolved]));
-  }, [solvedSet, seenSet, token]);
+  const filtered = useMemo(() => {
+    return problems.filter((problem) => {
+      const topicMatches =
+        activeTopic === "All" ||
+        problem.topic === activeTopic;
 
-  // ── Navigate to problem by number ────────────────────────────
-  const handleSearch = useCallback(() => {
-    const raw = searchInput.trim();
-    if (!raw) { setSearchError("Enter a problem number or topic."); return; }
-    setSearchError("");
-    const num = parseInt(raw, 10);
-    if (!isNaN(num)) {
-      const idx = filtered.findIndex((p) => p.dsaNumber === num);
-      if (idx !== -1) { setCurrentIndex(idx); setShowSolution(false); return; }
-    }
-    const lower = raw.toLowerCase();
-    const idx = filtered.findIndex(
-      (p) => p.title.toLowerCase().includes(lower) || p.topic.toLowerCase().includes(lower)
-    );
-    if (idx !== -1) { setCurrentIndex(idx); setShowSolution(false); }
-    else setSearchError(`No problem found matching "${raw}".`);
-  }, [searchInput, filtered]);
+      const difficultyMatches =
+        activeDifficulty === "All" ||
+        problem.difficulty === activeDifficulty;
 
-  const goTo = (idx) => {
-    if (idx < 0 || idx >= filtered.length) return;
-    setCurrentIndex(idx);
-    setShowSolution(false);
-    markSeen(filtered[idx].dsaNumber);
-  };
-
-  // Mark seen when card loads
-  useEffect(() => {
-    if (filtered.length > 0) markSeen(filtered[currentIndex]?.dsaNumber);
-  }, [currentIndex, filtered, markSeen]);
-
-  if (loading) return <CenteredMsg msg="Loading DSA Problems…" />;
-  if (error)   return <CenteredMsg msg={error} color="#ef4444" />;
-  if (!filtered.length) return <CenteredMsg msg="No problems match your filters." />;
+      return topicMatches && difficultyMatches;
+    });
+  }, [
+    problems,
+    activeTopic,
+    activeDifficulty,
+  ]);
 
   const problem = filtered[currentIndex];
-  const dc = DIFFICULTY_COLORS[problem.difficulty];
+
+  // ========================================
+  // Mark Problem as Seen
+  // ========================================
+
+  const markSeen = useCallback(
+    async (dsaNumber) => {
+      if (
+        !token ||
+        dsaNumber == null ||
+        seenRef.current.has(dsaNumber) ||
+        pendingSeen.current.has(dsaNumber)
+      ) {
+        return;
+      }
+
+      pendingSeen.current.add(dsaNumber);
+
+      try {
+        const response = await fetch(
+          `${API_DSA}/seen/${dsaNumber}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (response.status === 401) {
+          handleExpiredSession();
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            "Unable to save seen status."
+          );
+        }
+
+        const updated = new Set(
+          seenRef.current
+        ).add(dsaNumber);
+
+        seenRef.current = updated;
+        setSeenSet(updated);
+
+        localStorage.setItem(
+          "dsaSeen",
+          JSON.stringify([...updated])
+        );
+
+      } catch {
+        setProgressError(
+          "Could not save viewed progress. Your problem is still available."
+        );
+      } finally {
+        pendingSeen.current.delete(dsaNumber);
+      }
+    },
+    [token, handleExpiredSession]
+  );
+
+  // Mark current problem as seen
+
+  useEffect(() => {
+    if (problem?.dsaNumber != null) {
+      markSeen(problem.dsaNumber);
+    }
+  }, [problem, markSeen]);
+
+  // ========================================
+  // Toggle Solved Status
+  // ========================================
+
+  const toggleSolved = async (dsaNumber) => {
+    if (
+      !token ||
+      pendingSolved.current.size > 0
+    ) {
+      return;
+    }
+
+    pendingSolved.current.add(dsaNumber);
+
+    setSavingSolved(true);
+    setProgressError("");
+
+    const isSolved =
+      solvedRef.current.has(dsaNumber);
+
+    try {
+      const response = await fetch(
+        `${API_DSA}/solved/${dsaNumber}`,
+        {
+          method: isSolved ? "DELETE" : "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (response.status === 401) {
+        handleExpiredSession();
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          "Unable to update solved status."
+        );
+      }
+
+      const updatedSolved = new Set(
+        solvedRef.current
+      );
+
+      if (isSolved) {
+        updatedSolved.delete(dsaNumber);
+      } else {
+        updatedSolved.add(dsaNumber);
+
+        const updatedSeen = new Set(
+          seenRef.current
+        ).add(dsaNumber);
+
+        seenRef.current = updatedSeen;
+        setSeenSet(updatedSeen);
+
+        localStorage.setItem(
+          "dsaSeen",
+          JSON.stringify([...updatedSeen])
+        );
+      }
+
+      solvedRef.current = updatedSolved;
+      setSolvedSet(updatedSolved);
+
+      localStorage.setItem(
+        "dsaSolved",
+        JSON.stringify([...updatedSolved])
+      );
+
+    } catch {
+      setProgressError(
+        "Unable to update solved status. Please try again."
+      );
+    } finally {
+      pendingSolved.current.delete(dsaNumber);
+      setSavingSolved(false);
+    }
+  };
+
+  // ========================================
+  // Problem Navigation
+  // ========================================
+
+  const resetProblemView = () => {
+    setShowSolution(false);
+    setCopied(false);
+    setCopyError("");
+    setProgressError("");
+  };
+
+  const goTo = (index) => {
+    if (
+      index < 0 ||
+      index >= filtered.length
+    ) {
+      return;
+    }
+
+    setCurrentIndex(index);
+    setSearchError("");
+    resetProblemView();
+  };
+
+  // ========================================
+  // Filter Controls
+  // ========================================
+
+  const changeTopic = (topic) => {
+    setActiveTopic(topic);
+    setCurrentIndex(0);
+    setSearchError("");
+    resetProblemView();
+  };
+
+  const changeDifficulty = (difficulty) => {
+    setActiveDifficulty(difficulty);
+    setCurrentIndex(0);
+    setSearchError("");
+    resetProblemView();
+  };
+
+  const resetFilters = () => {
+    setActiveTopic("All");
+    setActiveDifficulty("All");
+    setSearchInput("");
+    setSearchError("");
+    setCurrentIndex(0);
+    resetProblemView();
+  };
+
+  // ========================================
+  // Search Problems
+  // ========================================
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+
+    const raw = searchInput.trim();
+
+    if (!raw) {
+      setSearchError(
+        "Enter a problem number, title or topic."
+      );
+      return;
+    }
+
+    const lower = raw.toLowerCase();
+
+    let index = -1;
+
+    if (/^\d+$/.test(raw)) {
+      index = filtered.findIndex(
+        (item) =>
+          Number(item.dsaNumber) === Number(raw)
+      );
+    } else {
+      index = filtered.findIndex(
+        (item) =>
+          (item.title || "")
+            .toLowerCase()
+            .includes(lower) ||
+
+          (item.topic || "")
+            .toLowerCase()
+            .includes(lower) ||
+
+          (item.tags || []).some(
+            (tag) =>
+              String(tag)
+                .toLowerCase()
+                .includes(lower)
+          )
+      );
+    }
+
+    if (index !== -1) {
+      goTo(index);
+    } else {
+      setSearchError(
+        `No problem found matching "${raw}" in the current filters.`
+      );
+    }
+  };
+
+  // ========================================
+  // Copy Solution
+  // ========================================
+
+  const copySolution = async () => {
+    if (!problem?.solution) return;
+
+    try {
+      await navigator.clipboard.writeText(
+        problem.solution
+      );
+
+      setCopied(true);
+      setCopyError("");
+
+      clearTimeout(copyTimer.current);
+
+      copyTimer.current = setTimeout(() => {
+        setCopied(false);
+      }, 1800);
+
+    } catch {
+      setCopyError(
+        "Unable to copy automatically. Please select and copy the code manually."
+      );
+    }
+  };
+
+  useEffect(() => {
+    return () => clearTimeout(copyTimer.current);
+  }, []);
+
+  // ========================================
+  // Calculate Progress
+  // ========================================
+
+  const totalProblems = problems.length;
+
+  const seenCount = problems.filter(
+    (item) => seenSet.has(item.dsaNumber)
+  ).length;
+
+  const solvedCount = problems.filter(
+    (item) => solvedSet.has(item.dsaNumber)
+  ).length;
+
+  const remainingCount = Math.max(
+    0,
+    totalProblems - solvedCount
+  );
+
+  const progress =
+    totalProblems > 0
+      ? Math.round(
+          (solvedCount / totalProblems) * 100
+        )
+      : 0;
+
+  const isSolved = problem
+    ? solvedSet.has(problem.dsaNumber)
+    : false;
+
+  // ========================================
+  // Render
+  // ========================================
 
   return (
-    <div style={styles.page}>
-      {/* Navbar */}
-      <Navbar />
-<h2 className="page-title">DSA Practice</h2>
-      <div style={styles.container}>
-        {/* Stats bar */}
-        <div style={styles.statsBar}>
-          <span>📋 Total: <b>{problems.length}</b></span>
-          <span>👁️ Seen: <b>{seenSet.size}</b></span>
-          <span style={{ color: "#16a34a" }}>✅ Solved: <b>{solvedSet.size}</b></span>
-          <span>🔍 Filtered: <b>{filtered.length}</b></span>
-        </div>
+    <LearningLayout
+      title="DSA Practice"
+      subtitle="Build your problem-solving skills, one problem at a time."
+      eyebrow="Problem solving"
+      size="narrow"
+    >
 
-        {/* Search */}
-        <div style={styles.searchRow}>
-          <input
-            style={styles.searchInput}
-            placeholder="Search by problem # or title/topic…"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+      <div className="dsa-page">
+
+        {/* Statistics */}
+
+        <div className="dsa-stats-grid">
+
+          <StatCard
+            icon={Layers}
+            label="Total problems"
+            value={loading || error ? "—" : totalProblems}
           />
-          <button style={styles.searchBtn} onClick={handleSearch}>Search</button>
-          {searchError && <span style={{ color: "#ef4444", fontSize: 13 }}>{searchError}</span>}
+
+          <StatCard
+            icon={Eye}
+            label="Seen"
+            value={loading || error ? "—" : seenCount}
+          />
+
+          <StatCard
+            icon={CheckCircle2}
+            label="Solved"
+            value={loading || error ? "—" : solvedCount}
+            success
+          />
+
+          <StatCard
+            icon={Circle}
+            label="Remaining"
+            value={loading || error ? "—" : remainingCount}
+          />
+
         </div>
 
-        {/* Topic Filter */}
-        <div style={styles.filterRow}>
-          {TOPICS.map((t) => (
-            <button
-              key={t}
-              style={{
-                ...styles.filterBtn,
-                background: activeTopic === t ? "#6366f1" : "#e2e8f0",
-                color: activeTopic === t ? "white" : "#334155",
-              }}
-              onClick={() => setActiveTopic(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        {/* Overall Progress */}
 
-        {/* Difficulty Filter */}
-        <div style={styles.filterRow}>
-          {["All", "Easy", "Medium", "Hard"].map((d) => (
-            <button
-              key={d}
-              style={{
-                ...styles.filterBtn,
-                background: activeDifficulty === d
-                  ? (d === "All" ? "#334155" : DIFFICULTY_COLORS[d]?.bg || "#334155")
-                  : "#e2e8f0",
-                color: activeDifficulty === d
-                  ? (d === "All" ? "white" : DIFFICULTY_COLORS[d]?.text || "white")
-                  : "#334155",
-              }}
-              onClick={() => setActiveDifficulty(d)}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
+        {!loading && !error && (
+          <div className="dsa-overall-progress">
 
-        {/* Problem Card */}
-        <div style={styles.card}>
-          {/* Card Header */}
-          <div style={styles.cardHeader}>
-            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ fontSize: 13, color: "#94a3b8" }}>#{problem.dsaNumber}</span>
-              <span style={{
-                background: TOPIC_COLORS[problem.topic] || "#6366f1",
-                color: "white",
-                padding: "3px 10px",
-                borderRadius: 20,
-                fontSize: 12,
-                fontWeight: 600,
-              }}>{problem.topic}</span>
-              <span style={{
-                background: dc.bg, color: dc.text, border: `1px solid ${dc.border}`,
-                padding: "3px 10px", borderRadius: 20, fontSize: 12, fontWeight: 600,
-              }}>{problem.difficulty}</span>
-              {seenSet.has(problem.dsaNumber) && (
-                <span style={{ fontSize: 12, color: "#64748b" }}>👁️ Seen</span>
-              )}
+            <div className="dsa-progress-heading">
+              <span>Overall completion</span>
+              <strong>{progress}%</strong>
             </div>
 
-            {/* Solved toggle */}
-            <button
-              onClick={() => toggleSolved(problem.dsaNumber)}
-              style={{
-                ...styles.solvedBtn,
-                background: solvedSet.has(problem.dsaNumber) ? "#16a34a" : "transparent",
-                color: solvedSet.has(problem.dsaNumber) ? "white" : "#16a34a",
-                border: "2px solid #16a34a",
-              }}
+            <div
+              className="learn-progress"
+              role="progressbar"
+              aria-label="DSA completion"
+              aria-valuenow={progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
             >
-              {solvedSet.has(problem.dsaNumber) ? "✅ Solved" : "Mark Solved"}
-            </button>
+              <motion.div
+                className="learn-progress-fill"
+                initial={false}
+                animate={{
+                  width: `${progress}%`,
+                }}
+                transition={{
+                  duration: reduceMotion ? 0 : 0.5,
+                }}
+              />
+            </div>
+
+          </div>
+        )}
+
+        {/* Search Bar */}
+
+        <form
+          className="dsa-search-row"
+          onSubmit={handleSearch}
+        >
+
+          <div className="dsa-search-box">
+
+            <Search size={19} />
+
+            <input
+              type="text"
+              placeholder="Search by problem number, title or topic..."
+              aria-label="Search DSA problems"
+              value={searchInput}
+              onChange={(event) =>
+                setSearchInput(event.target.value)
+              }
+            />
+
+            {searchInput && (
+              <button
+                type="button"
+                className="dsa-clear-btn"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearchError("");
+                }}
+              >
+                <X size={16} />
+              </button>
+            )}
+
           </div>
 
-          {/* Title & Problem */}
-          <h2 style={styles.title}>{problem.title}</h2>
-          <div style={styles.problemBox}>
-            <p style={styles.problemText}>{problem.problem}</p>
-          </div>
-
-          {/* Approach */}
-          <div style={styles.approachBox}>
-            <strong>💡 Approach</strong>
-            <p style={{ margin: "6px 0 0", color: "#374151", fontSize: 14 }}>{problem.approach}</p>
-          </div>
-
-          {/* Complexity */}
-          <div style={styles.complexityRow}>
-            <span>⏱️ Time: <code>{problem.timeComplexity}</code></span>
-            <span>💾 Space: <code>{problem.spaceComplexity}</code></span>
-          </div>
-
-          {/* Solution toggle */}
-          <button style={styles.solutionToggle} onClick={() => setShowSolution((s) => !s)}>
-            {showSolution ? "🙈 Hide Solution" : "🔑 Show Solution"}
+          <button
+            type="submit"
+            className="learn-btn learn-btn-primary"
+            disabled={loading || Boolean(error)}
+          >
+            Search
           </button>
 
-          {showSolution && (
-            <pre style={styles.codeBlock}>{problem.solution}</pre>
-          )}
+        </form>
 
-          {/* Tags */}
-          {problem.tags?.length > 0 && (
-            <div style={styles.tagsRow}>
-              {problem.tags.map((tag) => (
-                <span key={tag} style={styles.tag}>{tag}</span>
+        {searchError && (
+          <div
+            className="dsa-inline-error"
+            role="alert"
+          >
+            <AlertCircle size={16} />
+            {searchError}
+          </div>
+        )}
+
+        {/* Filters */}
+
+        <section className="dsa-filters">
+
+          <div className="dsa-filter-heading">
+
+            <span>
+              <Filter size={16} />
+              Filter problems
+            </span>
+
+            {(activeTopic !== "All" ||
+              activeDifficulty !== "All") && (
+              <button
+                className="dsa-reset-btn"
+                onClick={resetFilters}
+              >
+                <RotateCcw size={14} />
+                Reset
+              </button>
+            )}
+
+          </div>
+
+          <div className="dsa-filter-group">
+
+            <span className="dsa-filter-label">
+              Topic
+            </span>
+
+            <div className="dsa-chips">
+
+              {availableTopics.map((topic) => (
+                <button
+                  key={topic}
+                  type="button"
+                  aria-pressed={activeTopic === topic}
+                  className={`dsa-chip ${
+                    activeTopic === topic
+                      ? "active"
+                      : ""
+                  }`}
+                  onClick={() =>
+                    changeTopic(topic)
+                  }
+                >
+                  {topic}
+                </button>
               ))}
+
             </div>
-          )}
-        </div>
 
-        {/* Navigation */}
-        <div style={styles.navRow}>
-          <button style={styles.navBtn} onClick={() => goTo(currentIndex - 1)} disabled={currentIndex === 0}>
-            ← Previous
-          </button>
-          <span style={{ fontSize: 14, color: "#64748b" }}>
-            {currentIndex + 1} / {filtered.length}
-          </span>
-          <button style={styles.navBtn} onClick={() => goTo(currentIndex + 1)} disabled={currentIndex === filtered.length - 1}>
-            Next →
-          </button>
-        </div>
+          </div>
+
+          <div className="dsa-filter-group">
+
+            <span className="dsa-filter-label">
+              Difficulty
+            </span>
+
+            <div className="dsa-chips">
+
+              {DIFFICULTIES.map((difficulty) => (
+                <button
+                  key={difficulty}
+                  type="button"
+                  aria-pressed={
+                    activeDifficulty === difficulty
+                  }
+                  className={`dsa-chip difficulty-${difficulty.toLowerCase()} ${
+                    activeDifficulty === difficulty
+                      ? "active"
+                      : ""
+                  }`}
+                  onClick={() =>
+                    changeDifficulty(difficulty)
+                  }
+                >
+                  {difficulty}
+                </button>
+              ))}
+
+            </div>
+
+          </div>
+
+        </section>
+
+        {/* Loading */}
+
+        {loading ? (
+
+          <div className="learn-loading">
+            <div className="learn-spinner" />
+            <p>Loading DSA problems...</p>
+          </div>
+
+        ) : error ? (
+
+          /* Error State */
+
+          <div className="dsa-empty">
+
+            <AlertCircle size={34} />
+
+            <h3>Unable to load problems</h3>
+
+            <p>{error}</p>
+
+            <button
+              className="learn-btn learn-btn-secondary"
+              onClick={() =>
+                window.location.reload()
+              }
+            >
+              <RotateCcw size={16} />
+              Try again
+            </button>
+
+          </div>
+
+        ) : !problem ? (
+
+          /* Empty State */
+
+          <div className="dsa-empty">
+
+            <BrainCircuit size={36} />
+
+            <h3>No matching problems</h3>
+
+            <p>
+              Try selecting another topic or
+              difficulty level.
+            </p>
+
+            <button
+              className="learn-btn learn-btn-secondary"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </button>
+
+          </div>
+
+        ) : (
+
+          <>
+
+            {/* Problem Position */}
+
+            <div className="dsa-position">
+
+              <span>
+                Problem {currentIndex + 1} of{" "}
+                {filtered.length}
+              </span>
+
+              <span>
+                {filtered.length} matching problems
+              </span>
+
+            </div>
+
+            {progressError && (
+              <div
+                className="dsa-inline-error"
+                role="alert"
+              >
+                <AlertCircle size={16} />
+                {progressError}
+              </div>
+            )}
+
+            {/* Main Problem Card */}
+
+            <AnimatePresence mode="wait">
+
+              <motion.article
+                key={problem._id || problem.dsaNumber}
+                className="dsa-problem-card"
+                initial={
+                  reduceMotion
+                    ? false
+                    : { opacity: 0, y: 8 }
+                }
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                }}
+                exit={{ opacity: 0 }}
+                transition={{
+                  duration: reduceMotion ? 0 : 0.18,
+                }}
+              >
+
+                {/* Card Header */}
+
+                <div className="dsa-card-header">
+
+                  <div className="dsa-card-badges">
+
+                    <span className="dsa-problem-number">
+                      #{problem.dsaNumber}
+                    </span>
+
+                    <span className="dsa-topic-badge">
+                      {problem.topic}
+                    </span>
+
+                    <span
+                      className={`learn-badge ${(
+                        problem.difficulty || ""
+                      ).toLowerCase()}`}
+                    >
+                      {problem.difficulty}
+                    </span>
+
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`dsa-solved-btn ${
+                      isSolved ? "solved" : ""
+                    }`}
+                    disabled={savingSolved}
+                    aria-pressed={isSolved}
+                    onClick={() =>
+                      toggleSolved(problem.dsaNumber)
+                    }
+                  >
+                    {isSolved ? (
+                      <CheckCircle2 size={16} />
+                    ) : (
+                      <Circle size={16} />
+                    )}
+
+                    {savingSolved
+                      ? "Saving..."
+                      : isSolved
+                      ? "Solved"
+                      : "Mark solved"}
+                  </button>
+
+                </div>
+
+                <div className="dsa-card-body">
+
+                  {/* Problem Title */}
+
+                  <h2 className="dsa-problem-title">
+                    {problem.title}
+                  </h2>
+
+                  {/* Problem Statement */}
+
+                  <section className="dsa-content-section">
+
+                    <h3 className="dsa-content-heading">
+                      <BookOpen size={18} />
+                      Problem statement
+                    </h3>
+
+                    <p className="dsa-problem-text">
+                      {problem.problem}
+                    </p>
+
+                  </section>
+
+                  {/* Approach */}
+
+                  <section className="dsa-approach">
+
+                    <h3 className="dsa-content-heading">
+                      <Lightbulb size={18} />
+                      Approach
+                    </h3>
+
+                    <p>{problem.approach}</p>
+
+                  </section>
+
+                  {/* Complexity */}
+
+                  <div className="dsa-complexity-grid">
+
+                    <div className="dsa-complexity-card">
+
+                      <div>
+                        <Clock size={17} />
+                        <span>Time complexity</span>
+                      </div>
+
+                      <code>
+                        {problem.timeComplexity || "—"}
+                      </code>
+
+                    </div>
+
+                    <div className="dsa-complexity-card">
+
+                      <div>
+                        <Database size={17} />
+                        <span>Space complexity</span>
+                      </div>
+
+                      <code>
+                        {problem.spaceComplexity || "—"}
+                      </code>
+
+                    </div>
+
+                  </div>
+
+                  {/* Solution Toggle */}
+
+                  <button
+                    type="button"
+                    className="dsa-solution-toggle"
+                    aria-expanded={showSolution}
+                    onClick={() =>
+                      setShowSolution((previous) => !previous)
+                    }
+                  >
+
+                    {showSolution ? (
+                      <>
+                        <EyeOff size={18} />
+                        Hide solution
+                      </>
+                    ) : (
+                      <>
+                        <Code2 size={18} />
+                        Show solution
+                      </>
+                    )}
+
+                  </button>
+
+                  {/* Solution Code */}
+
+                  <AnimatePresence>
+
+                    {showSolution && (
+                      <motion.div
+                        className="dsa-solution-wrapper"
+                        initial={{
+                          opacity: 0,
+                          height: 0,
+                        }}
+                        animate={{
+                          opacity: 1,
+                          height: "auto",
+                        }}
+                        exit={{
+                          opacity: 0,
+                          height: 0,
+                        }}
+                        transition={{
+                          duration: reduceMotion ? 0 : 0.22,
+                        }}
+                      >
+
+                        <div className="dsa-code-panel">
+
+                          <div className="dsa-code-header">
+
+                            <span>
+                              <Code2 size={16} />
+                              Solution
+                            </span>
+
+                            <button
+                              type="button"
+                              className="dsa-copy-btn"
+                              onClick={copySolution}
+                              disabled={!problem.solution}
+                            >
+                              {copied ? (
+                                <>
+                                  <Check size={15} />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy size={15} />
+                                  Copy code
+                                </>
+                              )}
+                            </button>
+
+                          </div>
+
+                          <pre className="dsa-code-block">
+                            <code>
+                              {problem.solution ||
+                                "No solution available."}
+                            </code>
+                          </pre>
+
+                        </div>
+
+                        {copyError && (
+                          <p
+                            className="dsa-inline-error"
+                            role="alert"
+                          >
+                            {copyError}
+                          </p>
+                        )}
+
+                      </motion.div>
+                    )}
+
+                  </AnimatePresence>
+
+                  {/* Tags */}
+
+                  {problem.tags?.length > 0 && (
+                    <div className="dsa-tags">
+
+                      {problem.tags.map((tag, index) => (
+                        <span
+                          key={`${tag}-${index}`}
+                          className="dsa-tag"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+
+                    </div>
+                  )}
+
+                </div>
+
+                {/* Card Footer */}
+
+                <div className="dsa-card-footer">
+
+                  <span className="dsa-seen-status">
+
+                    <Eye size={15} />
+
+                    {seenSet.has(problem.dsaNumber)
+                      ? "Viewed"
+                      : "View not yet recorded"}
+
+                  </span>
+
+                  {isSolved && (
+                    <span className="dsa-completed-status">
+                      <CheckCircle2 size={15} />
+                      Completed
+                    </span>
+                  )}
+
+                </div>
+
+              </motion.article>
+
+            </AnimatePresence>
+
+            {/* Navigation */}
+
+            <div className="dsa-navigation">
+
+              <button
+                className="learn-btn learn-btn-secondary"
+                disabled={currentIndex === 0}
+                onClick={() =>
+                  goTo(currentIndex - 1)
+                }
+              >
+                <ArrowLeft size={17} />
+                Previous
+              </button>
+
+              <span className="dsa-page-count">
+                {currentIndex + 1} / {filtered.length}
+              </span>
+
+              <button
+                className="learn-btn learn-btn-primary"
+                disabled={
+                  currentIndex === filtered.length - 1
+                }
+                onClick={() =>
+                  goTo(currentIndex + 1)
+                }
+              >
+                Next
+                <ArrowRight size={17} />
+              </button>
+
+            </div>
+
+            {/* Jump to Problem */}
+
+            <div className="dsa-jump">
+
+              <label htmlFor="dsa-position">
+                Jump to:
+              </label>
+
+              <select
+                id="dsa-position"
+                value={currentIndex}
+                onChange={(event) =>
+                  goTo(Number(event.target.value))
+                }
+              >
+
+                {filtered.map((item, index) => (
+                  <option
+                    key={item._id || item.dsaNumber}
+                    value={index}
+                  >
+                    {index + 1}. {item.title}
+                  </option>
+                ))}
+
+              </select>
+
+            </div>
+
+            {/* Learning Tip */}
+
+            <div className="dsa-learning-tip">
+
+              <Lightbulb size={19} />
+
+              <p>
+                Try solving the problem yourself before
+                viewing the solution. Understanding the
+                approach is more important than
+                memorizing the code.
+              </p>
+
+            </div>
+
+          </>
+
+        )}
+
       </div>
-    </div>
+
+    </LearningLayout>
   );
 }
-
-function CenteredMsg({ msg, color }) {
-  return (
-    <div style={{ textAlign: "center", marginTop: 80, fontSize: 18, color: color || "#555" }}>
-      {msg}
-    </div>
-  );
-}
-
-const styles = {
-  page: { margin: 0, fontFamily: "Arial, sans-serif", backgroundColor: "#f1f5f9", minHeight: "100vh" },
-  navbar: {
-    backgroundColor: "#1e293b", color: "white",
-    padding: "14px 20px", display: "flex",
-    justifyContent: "space-between", alignItems: "center",
-  },
-  navLink: {
-    color: "rgba(255,255,255,0.8)", textDecoration: "none",
-    fontSize: 14, padding: "5px 10px",
-    borderRadius: 5, border: "1px solid rgba(255,255,255,0.2)",
-  },
-  container: { maxWidth: 820, margin: "0 auto", padding: 20 },
-  statsBar: {
-    display: "flex", gap: 20, background: "white",
-    padding: "10px 18px", borderRadius: 8,
-    boxShadow: "0 1px 4px rgba(0,0,0,0.08)",
-    marginBottom: 16, flexWrap: "wrap", fontSize: 14,
-  },
-  searchRow: { display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" },
-  searchInput: {
-    flex: 1, minWidth: 220, padding: "9px 14px",
-    border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14,
-  },
-  searchBtn: {
-    padding: "9px 18px", background: "#6366f1", color: "white",
-    border: "none", borderRadius: 8, cursor: "pointer", fontWeight: 600,
-  },
-  filterRow: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 },
-  filterBtn: {
-    padding: "5px 12px", borderRadius: 20, border: "none",
-    cursor: "pointer", fontSize: 12, fontWeight: 600, transition: "all 0.15s",
-  },
-  card: {
-    background: "white", borderRadius: 12,
-    padding: 24, boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-    marginBottom: 16,
-  },
-  cardHeader: {
-    display: "flex", justifyContent: "space-between",
-    alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14,
-  },
-  solvedBtn: {
-    padding: "6px 16px", borderRadius: 8,
-    cursor: "pointer", fontWeight: 700, fontSize: 13,
-    transition: "all 0.2s",
-  },
-  title: { margin: "0 0 14px", fontSize: 20, color: "#1e293b" },
-  problemBox: {
-    background: "#f8fafc", border: "1px solid #e2e8f0",
-    borderRadius: 8, padding: "14px 16px", marginBottom: 14,
-  },
-  problemText: { margin: 0, color: "#374151", lineHeight: 1.7, fontSize: 14 },
-  approachBox: {
-    background: "#fefce8", border: "1px solid #fde68a",
-    borderRadius: 8, padding: "12px 16px", marginBottom: 14,
-  },
-  complexityRow: {
-    display: "flex", gap: 20, fontSize: 13, color: "#64748b",
-    marginBottom: 14, flexWrap: "wrap",
-  },
-  solutionToggle: {
-    padding: "9px 20px", background: "#6366f1", color: "white",
-    border: "none", borderRadius: 8, cursor: "pointer",
-    fontWeight: 700, fontSize: 14, marginBottom: 14,
-  },
-  codeBlock: {
-    background: "#0f172a", color: "#e2e8f0",
-    padding: 20, borderRadius: 10, overflowX: "auto",
-    fontSize: 13, lineHeight: 1.6, margin: "0 0 14px",
-    fontFamily: "'Courier New', monospace",
-  },
-  tagsRow: { display: "flex", flexWrap: "wrap", gap: 6 },
-  tag: {
-    background: "#ede9fe", color: "#5b21b6",
-    padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 600,
-  },
-  navRow: {
-    display: "flex", justifyContent: "space-between",
-    alignItems: "center", padding: "10px 0",
-  },
-  navBtn: {
-    padding: "10px 22px", background: "#6366f1", color: "white",
-    border: "none", borderRadius: 8, cursor: "pointer",
-    fontWeight: 700, fontSize: 14,
-    opacity: 1, transition: "opacity 0.2s",
-  },
-};

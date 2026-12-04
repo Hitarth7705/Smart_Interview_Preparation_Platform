@@ -1,0 +1,750 @@
+/* ========================================
+   INTERVIEW QUESTIONS PAGE
+======================================== */
+
+.questions-page {
+  width: 100%;
+  color: var(--learn-text);
+}
+
+/* ========================================
+   SEARCH BAR
+======================================== */
+
+.questions-search-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+
+  margin-bottom: 12px;
+}
+
+.questions-search-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  flex: 1;
+  min-width: 0;
+
+  padding: 0 15px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 9px;
+
+  transition: border-color 0.2s ease;
+}
+
+.questions-search-box:focus-within {
+  border-color: var(--learn-accent);
+}
+
+.questions-search-icon {
+  color: var(--learn-muted);
+  flex-shrink: 0;
+}
+
+.questions-search-box input {
+  width: 100%;
+  min-width: 0;
+
+  padding: 14px 0;
+
+  background: transparent;
+  border: none;
+  outline: none;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+}
+
+.questions-search-box input::placeholder {
+  color: #737b8a;
+}
+
+.questions-search-box input:focus-visible {
+  outline: none;
+}
+
+.questions-clear-btn {
+  display: grid;
+  place-items: center;
+
+  padding: 5px;
+
+  background: transparent;
+  border: none;
+
+  color: var(--learn-muted);
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.questions-clear-btn:hover {
+  color: var(--learn-text);
+  background: var(--learn-hover);
+}
+
+.questions-search-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin: 8px 0 18px;
+
+  color: var(--learn-danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.questions-search-error svg {
+  flex-shrink: 0;
+}
+
+/* ========================================
+   FILTERS
+======================================== */
+
+.questions-filters {
+  padding: 22px;
+
+  margin-top: 22px;
+  margin-bottom: 28px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+}
+
+.questions-filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-bottom: 20px;
+}
+
+.questions-filter-heading > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  color: var(--learn-text);
+
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.questions-filter-heading svg {
+  color: var(--learn-accent);
+}
+
+.questions-filter-group {
+  margin-bottom: 18px;
+}
+
+.questions-filter-group:last-child {
+  margin-bottom: 0;
+}
+
+.questions-filter-group label {
+  display: block;
+
+  margin-bottom: 10px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.questions-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.questions-chip {
+  padding: 8px 13px;
+
+  background: var(--learn-bg);
+  border: 1px solid var(--learn-border);
+  border-radius: 7px;
+
+  color: var(--learn-muted);
+
+  font-family: "Inter", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.questions-chip:hover {
+  background: var(--learn-hover);
+  color: var(--learn-text);
+}
+
+.questions-chip.active {
+  background: rgba(141, 162, 237, 0.1);
+  border-color: rgba(141, 162, 237, 0.6);
+  color: var(--learn-accent);
+}
+
+.questions-chip.difficulty-easy.active {
+  background: rgba(107, 201, 165, 0.08);
+  border-color: var(--learn-success);
+  color: var(--learn-success);
+}
+
+.questions-chip.difficulty-medium.active {
+  background: rgba(229, 189, 120, 0.08);
+  border-color: var(--learn-warning);
+  color: var(--learn-warning);
+}
+
+.questions-chip.difficulty-hard.active {
+  background: rgba(239, 133, 133, 0.08);
+  border-color: var(--learn-danger);
+  color: var(--learn-danger);
+}
+
+.questions-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  padding: 5px 0;
+
+  background: transparent;
+  border: none;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+
+  cursor: pointer;
+}
+
+.questions-reset-btn:hover {
+  color: var(--learn-accent);
+}
+
+/* ========================================
+   PROGRESS
+======================================== */
+
+.questions-progress {
+  margin-bottom: 22px;
+}
+
+.questions-progress-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  margin-bottom: 11px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.questions-progress-count {
+  color: var(--learn-accent);
+  font-weight: 500;
+}
+
+.questions-progress .learn-progress {
+  height: 5px;
+}
+
+/* ========================================
+   QUESTION CARD
+======================================== */
+
+.questions-card {
+  overflow: hidden;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 14px;
+
+  margin-bottom: 22px;
+}
+
+.questions-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  padding: 18px 26px;
+
+  border-bottom: 1px solid var(--learn-border);
+}
+
+.questions-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  color: var(--learn-muted);
+
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.questions-number svg {
+  color: var(--learn-accent);
+}
+
+.questions-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.questions-category {
+  padding: 5px 10px;
+
+  background: rgba(141, 162, 237, 0.1);
+  color: var(--learn-accent);
+
+  border-radius: 6px;
+
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* ========================================
+   QUESTION CONTENT
+======================================== */
+
+.questions-card-body {
+  padding: 30px 26px;
+}
+
+.questions-text {
+  margin: 0 0 20px;
+
+  font-family: "Space Grotesk", sans-serif;
+  font-size: clamp(20px, 3vw, 25px);
+  font-weight: 600;
+  line-height: 1.6;
+
+  color: var(--learn-text);
+
+  letter-spacing: -0.4px;
+  overflow-wrap: anywhere;
+}
+
+.questions-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  margin-bottom: 24px;
+}
+
+.questions-tag {
+  padding: 5px 9px;
+
+  background: var(--learn-surface);
+  border: 1px solid var(--learn-border);
+  border-radius: 5px;
+
+  color: var(--learn-muted);
+  font-size: 11px;
+
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   REVEAL ANSWER BUTTON
+======================================== */
+
+.questions-reveal-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  width: 100%;
+  padding: 14px 18px;
+
+  background: rgba(141, 162, 237, 0.08);
+  border: 1px solid rgba(141, 162, 237, 0.2);
+  border-radius: 8px;
+
+  color: var(--learn-accent);
+
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.questions-reveal-btn:hover {
+  background: rgba(141, 162, 237, 0.14);
+  border-color: rgba(141, 162, 237, 0.5);
+}
+
+.questions-reveal-btn.revealed {
+  background: var(--learn-surface);
+  border-color: var(--learn-border);
+}
+
+/* ========================================
+   ANSWER SECTION
+======================================== */
+
+.questions-answer {
+  overflow: hidden;
+}
+
+.questions-answer-inner {
+  margin-top: 24px;
+  padding: 22px;
+
+  background: var(--learn-bg);
+  border: 1px solid var(--learn-border);
+  border-left: 3px solid var(--learn-accent);
+  border-radius: 8px;
+}
+
+.questions-answer-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  margin-bottom: 14px;
+
+  color: var(--learn-accent);
+
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.questions-answer-text {
+  margin: 0;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 14px;
+  line-height: 1.9;
+
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ========================================
+   CARD FOOTER
+======================================== */
+
+.questions-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  padding: 15px 26px;
+
+  border-top: 1px solid var(--learn-border);
+
+  color: var(--learn-muted);
+  font-size: 11px;
+}
+
+.questions-seen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  color: var(--learn-success);
+}
+
+.questions-unseen {
+  color: var(--learn-muted);
+}
+
+/* ========================================
+   QUESTION NAVIGATION
+======================================== */
+
+.questions-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+
+  margin-bottom: 24px;
+}
+
+.questions-navigation .learn-btn {
+  min-width: 115px;
+}
+
+.questions-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.questions-dot {
+  width: 9px;
+  height: 9px;
+
+  padding: 0;
+
+  background: var(--learn-border);
+  border: none;
+  border-radius: 50%;
+
+  cursor: pointer;
+
+  transition:
+    width 0.2s ease,
+    background 0.2s ease,
+    border-radius 0.2s ease;
+}
+
+.questions-dot:hover {
+  background: var(--learn-muted);
+}
+
+.questions-dot.active {
+  width: 22px;
+
+  background: var(--learn-accent);
+  border-radius: 8px;
+}
+
+/* ========================================
+   JUMP TO QUESTION
+======================================== */
+
+.questions-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  margin: 25px 0 30px;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+}
+
+.questions-jump input {
+  width: 75px;
+
+  padding: 9px 10px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 7px;
+
+  color: var(--learn-text);
+
+  font-family: "Inter", sans-serif;
+  font-size: 13px;
+  text-align: center;
+
+  outline: none;
+}
+
+.questions-jump input:focus {
+  border-color: var(--learn-accent);
+}
+
+/* ========================================
+   LEARNING TIP
+======================================== */
+
+.questions-learning-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+
+  padding: 17px 20px;
+
+  background: rgba(141, 162, 237, 0.04);
+  border: 1px solid rgba(141, 162, 237, 0.12);
+  border-radius: 9px;
+}
+
+.questions-learning-tip svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+
+  color: var(--learn-accent);
+}
+
+.questions-learning-tip p {
+  margin: 0;
+
+  color: var(--learn-muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+/* ========================================
+   EMPTY AND ERROR STATES
+======================================== */
+
+.questions-empty {
+  padding: 50px 24px;
+
+  background: var(--learn-card);
+  border: 1px solid var(--learn-border);
+  border-radius: 12px;
+
+  text-align: center;
+}
+
+.questions-empty > svg {
+  margin-bottom: 12px;
+  color: var(--learn-accent);
+}
+
+.questions-empty h3 {
+  margin: 0 0 12px;
+
+  color: var(--learn-text);
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.questions-empty p {
+  margin: 0 0 22px;
+
+  color: var(--learn-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* ========================================
+   RESPONSIVE DESIGN
+======================================== */
+
+@media (max-width: 600px) {
+
+  .questions-search-row {
+    gap: 8px;
+  }
+
+  .questions-search-box {
+    padding: 0 11px;
+    gap: 8px;
+  }
+
+  .questions-search-box input {
+    font-size: 12px;
+  }
+
+  .questions-search-row .learn-btn {
+    padding: 10px 14px;
+  }
+
+  .questions-filters {
+    padding: 17px;
+    margin-bottom: 22px;
+  }
+
+  .questions-chip {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .questions-card-header {
+    padding: 16px 18px;
+  }
+
+  .questions-card-body {
+    padding: 24px 18px;
+  }
+
+  .questions-text {
+    font-size: 20px;
+  }
+
+  .questions-card-footer {
+    padding: 14px 18px;
+  }
+
+  .questions-answer-inner {
+    padding: 16px;
+  }
+
+  .questions-answer-text {
+    font-size: 13px;
+    line-height: 1.85;
+  }
+
+  .questions-navigation {
+    gap: 8px;
+  }
+
+  .questions-navigation .learn-btn {
+    min-width: 0;
+    padding: 11px 14px;
+    font-size: 12px;
+  }
+
+  .questions-dots {
+    gap: 5px;
+  }
+
+  .questions-dot {
+    width: 6px;
+    height: 6px;
+  }
+
+  .questions-dot.active {
+    width: 14px;
+  }
+
+  .questions-progress-info {
+    font-size: 11px;
+  }
+
+  .questions-learning-tip {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  .questions-dots {
+    display: none;
+  }
+}
+
+/* ========================================
+   REDUCED MOTION
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .questions-page * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

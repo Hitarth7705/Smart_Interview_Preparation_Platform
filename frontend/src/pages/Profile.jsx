@@ -1,282 +1,1135 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import Navbar from "../components/Navbar";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+} from "react";
+
+import {
+  useNavigate,
+  Link,
+} from "react-router-dom";
+
+import {
+  motion,
+  useReducedMotion,
+} from "framer-motion";
+
+import {
+  User,
+  Mail,
+  CalendarDays,
+  BookOpen,
+  BrainCircuit,
+  CheckCircle2,
+  Target,
+  BarChart3,
+  RefreshCw,
+  ArrowRight,
+  LoaderCircle,
+  AlertCircle,
+  Compass,
+  Layers,
+} from "lucide-react";
+
+import LearningLayout from "../components/LearningLayout";
 import API_BASE from "../config";
+
+import "../styles/Profile.css";
 
 const API = `${API_BASE}/api/profile`;
 
-const CATEGORY_COLORS = {
-  JavaScript: "#f7df1e", React: "#61dafb", "Node.js": "#68a063",
-  CSS: "#264de4", HTML: "#e44d26", "Data Structures": "#8b5cf6",
-  Algorithms: "#ec4899", "System Design": "#f97316",
-  Behavioral: "#0ea5e9", Database: "#14b8a6",
-};
+// ========================================
+// Utility Functions
+// ========================================
 
-const MCQ_COLORS = {
-  Arrays: "#3b82f6", Strings: "#8b5cf6", Trees: "#10b981", 
-  Graphs: "#06b6d4", "Dynamic Programming": "#6366f1", 
-  "Sorting & Searching": "#f59e0b", "Linked Lists": "#ec4899",
-  "Stacks & Queues": "#f97316", Hashing: "#14b8a6", "System Design": "#f97316",
-};
+function count(value) {
+  const number = Number(value);
 
-const TOPIC_COLORS = {
-  Arrays: "#3b82f6", Strings: "#8b5cf6", "Linked Lists": "#ec4899",
-  "Stacks & Queues": "#f97316", Trees: "#10b981", Graphs: "#06b6d4",
-  "Dynamic Programming": "#6366f1", "Sorting & Searching": "#f59e0b",
-  Recursion: "#84cc16", Hashing: "#14b8a6", Heaps: "#a855f7",
-  "Two Pointers": "#ef4444", "Sliding Window": "#0ea5e9",
-  Backtracking: "#d946ef", Greedy: "#22c55e",
-};
+  return Number.isFinite(number)
+    ? Math.max(0, number)
+    : 0;
+}
 
-function ProgressBar({ seen, solved, total, color }) {
-  const seenPct   = total ? Math.round((seen / total) * 100) : 0;
-  const solvedPct = solved != null && total ? Math.round((solved / total) * 100) : null;
+function percentage(value, total) {
+  if (!total) return 0;
+
+  return Math.min(
+    100,
+    Math.max(
+      0,
+      Math.round((value / total) * 100)
+    )
+  );
+}
+
+function formatDate(value) {
+  if (!value) return "Not available";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
+  }
+
+  return date.toLocaleDateString("en-IN", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+// ========================================
+// Progress Bar
+// ========================================
+
+function ProgressBar({
+  seen,
+  solved,
+  total,
+  type = "questions",
+  reduceMotion,
+}) {
+  const seenCount = count(seen);
+  const totalCount = count(total);
+
+  const hasSolved = solved != null;
+  const solvedCount = count(solved);
+
+  const seenPct = percentage(
+    seenCount,
+    totalCount
+  );
+
+  const solvedPct = percentage(
+    solvedCount,
+    totalCount
+  );
+
+  const seenLabel =
+    type === "mcq" ? "attempted" : "seen";
+
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4, color: "#64748b" }}>
-        <span>{solved != null ? `${solved} solved / ${seen} seen` : `${seen} seen`} of {total}</span>
-        <span>{seenPct}%</span>
+    <div className="pf-progress-wrapper">
+
+      <div className="pf-progress-details">
+
+        <span>
+          {hasSolved
+            ? `${solvedCount} solved · ${seenCount} ${seenLabel}`
+            : `${seenCount} seen`}
+          {" "}of {totalCount}
+        </span>
+
+        <strong>{seenPct}%</strong>
+
       </div>
-      <div style={{ background: "#e2e8f0", borderRadius: 99, height: 8, overflow: "hidden" }}>
-        {/* Seen bar (behind) */}
-        <div style={{
-          width: `${seenPct}%`, height: "100%",
-          background: color + "55", borderRadius: 99,
-          position: "relative",
-        }}>
-          {/* Solved overlay */}
-          {solvedPct != null && (
-            <div style={{
-              width: `${total ? (solved / seen) * 100 : 0}%`,
-              height: "100%", background: color, borderRadius: 99,
-            }} />
-          )}
-        </div>
+
+      <div
+        className="pf-progress-track"
+        role="progressbar"
+        aria-label={
+          type === "mcq"
+            ? "Attempted questions"
+            : "Viewed questions"
+        }
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={seenPct}
+      >
+
+        <motion.div
+          className={`pf-progress-seen ${
+            hasSolved ? "secondary" : ""
+          }`}
+          initial={
+            reduceMotion
+              ? false
+              : { width: 0 }
+          }
+          animate={{
+            width: `${seenPct}%`,
+          }}
+          transition={{
+            duration: reduceMotion ? 0 : 0.4,
+          }}
+        />
+
+        {hasSolved && (
+          <motion.div
+            className="pf-progress-solved"
+            initial={
+              reduceMotion
+                ? false
+                : { width: 0 }
+            }
+            animate={{
+              width: `${solvedPct}%`,
+            }}
+            transition={{
+              duration: reduceMotion ? 0 : 0.4,
+            }}
+          />
+        )}
+
       </div>
+
     </div>
   );
 }
+
+// ========================================
+// Overview Statistics Card
+// ========================================
+
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  total,
+  sub,
+  type,
+  index,
+  reduceMotion,
+}) {
+  const progress = percentage(value, total);
+
+  return (
+    <motion.article
+      className={`pf-stat-card ${type}`}
+      initial={
+        reduceMotion
+          ? false
+          : { opacity: 0, y: 8 }
+      }
+      animate={{
+        opacity: 1,
+        y: 0,
+      }}
+      transition={{
+        duration: reduceMotion ? 0 : 0.3,
+        delay: reduceMotion ? 0 : index * 0.05,
+      }}
+    >
+
+      <div className="pf-stat-header">
+
+        <div className="pf-stat-icon">
+          <Icon size={20} />
+        </div>
+
+        <span>{label}</span>
+
+      </div>
+
+      <div className="pf-stat-value">
+
+        <strong>{value}</strong>
+
+        <span>/ {total}</span>
+
+      </div>
+
+      <div
+        className="pf-stat-track"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+      >
+
+        <motion.div
+          className="pf-stat-fill"
+          initial={
+            reduceMotion
+              ? false
+              : { width: 0 }
+          }
+          animate={{
+            width: `${progress}%`,
+          }}
+          transition={{
+            duration: reduceMotion ? 0 : 0.5,
+          }}
+        />
+
+      </div>
+
+      <div className="pf-stat-footer">
+
+        <span>{sub}</span>
+
+        <span>{progress}%</span>
+
+      </div>
+
+    </motion.article>
+  );
+}
+
+// ========================================
+// Category Breakdown Component
+// ========================================
+
+function BreakdownSection({
+  title,
+  subtitle,
+  icon: Icon,
+  items,
+  type,
+  link,
+  linkText,
+  reduceMotion,
+}) {
+  const entries = Object.entries(
+    items || {}
+  ).sort((a, b) => {
+    if (type === "questions") {
+      return (
+        count(b[1]?.seen) -
+        count(a[1]?.seen)
+      );
+    }
+
+    return (
+      count(b[1]?.solved) -
+      count(a[1]?.solved)
+    );
+  });
+
+  const hasSolved = type !== "questions";
+
+  return (
+    <motion.section
+      className={`pf-panel pf-breakdown ${type}`}
+      initial={
+        reduceMotion
+          ? false
+          : { opacity: 0, y: 6 }
+      }
+      animate={{
+        opacity: 1,
+        y: 0,
+      }}
+      transition={{
+        duration: reduceMotion ? 0 : 0.3,
+      }}
+    >
+
+      <div className="pf-panel-header">
+
+        <div className="pf-panel-heading">
+
+          <div className="pf-panel-icon">
+            <Icon size={21} />
+          </div>
+
+          <div>
+
+            <h2>{title}</h2>
+
+            <p>{subtitle}</p>
+
+          </div>
+
+        </div>
+
+        <Link
+          to={link}
+          className="pf-text-link"
+        >
+          {linkText}
+          <ArrowRight size={15} />
+        </Link>
+
+      </div>
+
+      {/* Progress Legend */}
+
+      {hasSolved && entries.length > 0 && (
+        <div className="pf-progress-legend">
+
+          <span>
+
+            <i className="pf-legend-dot seen" />
+
+            {type === "mcq"
+              ? "Attempted"
+              : "Seen"}
+
+          </span>
+
+          <span>
+
+            <i className="pf-legend-dot solved" />
+
+            Solved
+
+          </span>
+
+        </div>
+      )}
+
+      {/* Category Statistics */}
+
+      {entries.length > 0 ? (
+
+        <div className="pf-breakdown-grid">
+
+          {entries.map(([name, stat]) => {
+            const seen =
+              type === "mcq"
+                ? count(stat?.attempted)
+                : count(stat?.seen);
+
+            const solved = hasSolved
+              ? count(stat?.solved)
+              : undefined;
+
+            const total = count(stat?.total);
+
+            return (
+              <div
+                className="pf-breakdown-item"
+                key={name}
+              >
+
+                <div className="pf-breakdown-title">
+
+                  <div className="pf-category-name">
+
+                    <span className="pf-category-dot" />
+
+                    <h3>{name}</h3>
+
+                  </div>
+
+                  <span className="pf-category-count">
+
+                    {hasSolved
+                      ? solved
+                      : seen}
+                    /{total}
+
+                  </span>
+
+                </div>
+
+                <ProgressBar
+                  seen={seen}
+                  solved={solved}
+                  total={total}
+                  type={type}
+                  reduceMotion={reduceMotion}
+                />
+
+              </div>
+            );
+          })}
+
+        </div>
+
+      ) : (
+
+        <div className="pf-empty-state">
+
+          <Layers size={27} />
+
+          <h3>No statistics available yet</h3>
+
+          <p>
+            Start practicing to build your
+            learning progress.
+          </p>
+
+          <Link
+            to={link}
+            className="pf-text-link"
+          >
+            Start learning
+            <ArrowRight size={15} />
+          </Link>
+
+        </div>
+
+      )}
+
+    </motion.section>
+  );
+}
+
+// ========================================
+// Main Profile Component
+// ========================================
 
 export default function Profile() {
   const navigate = useNavigate();
-  const [data, setData]     = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]   = useState("");
+  const reduceMotion = useReducedMotion();
+
+  const [data, setData] = useState(null);
+
+  const [loading, setLoading] =
+    useState(true);
+
+  const [refreshing, setRefreshing] =
+    useState(false);
+
+  const [error, setError] = useState("");
+
+  // ========================================
+  // Fetch Existing Profile Data
+  // ========================================
+
+  const fetchProfile = useCallback(
+    async (isRefresh = false, signal) => {
+      const token =
+        localStorage.getItem("token");
+
+      if (!token) {
+        navigate("/login", {
+          replace: true,
+        });
+
+        return;
+      }
+
+      try {
+        setError("");
+
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+
+        const response = await fetch(API, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          signal,
+        });
+
+        // Handle expired or invalid login.
+
+        if (response.status === 401) {
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+
+          navigate("/login", {
+            replace: true,
+          });
+
+          return;
+        }
+
+        const result = await response.json();
+
+        if (!response.ok || !result.user) {
+          throw new Error(
+            result.error ||
+              result.message ||
+              "Could not load profile."
+          );
+        }
+
+        if (signal?.aborted) return;
+
+        setData(result);
+
+      } catch (err) {
+        if (err.name === "AbortError") {
+          return;
+        }
+
+        console.error(
+          "Profile loading error:",
+          err
+        );
+
+        setError(
+          err.message ||
+            "Server unreachable."
+        );
+
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [navigate]
+  );
+
+  // ========================================
+  // Initial Loading
+  // ========================================
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    if (!token) { navigate("/login"); return; }
+    const controller = new AbortController();
 
-    fetch(API, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.user) setData(d);
-        else setError("Could not load profile.");
-      })
-      .catch(() => setError("Server unreachable."))
-      .finally(() => setLoading(false));
-  }, [navigate]);
+    fetchProfile(
+      false,
+      controller.signal
+    );
 
-  if (loading) return <Centered msg="Loading profile…" />;
-  if (error)   return <Centered msg={error} color="#ef4444" />;
+    return () => controller.abort();
 
-  const { user, questions, dsa, mcq } = data;
-  const memberSince = new Date(user.createdAt).toLocaleDateString("en-IN", {
-    year: "numeric", month: "long", day: "numeric",
-  });
+  }, [fetchProfile]);
 
-  const qPct  = questions.total ? Math.round((questions.seen  / questions.total) * 100) : 0;
-  const dsaPct = dsa.total      ? Math.round((dsa.solved / dsa.total) * 100) : 0;
-  const mcqPct = mcq.total      ? Math.round((mcq.solved / mcq.total) * 100) : 0;
+  // ========================================
+  // Loading Screen
+  // ========================================
+
+  if (loading) {
+    return (
+      <LearningLayout
+        title="My Profile"
+        subtitle="Track your personal learning progress."
+        eyebrow="Your learning journey"
+      >
+
+        <div className="pf-page">
+
+          <div
+            className="pf-state"
+            role="status"
+          >
+
+            <LoaderCircle
+              size={30}
+              className="pf-spin"
+            />
+
+            <h3>Loading your profile</h3>
+
+            <p>
+              Fetching your personal information
+              and learning statistics.
+            </p>
+
+          </div>
+
+        </div>
+
+      </LearningLayout>
+    );
+  }
+
+  // ========================================
+  // Error Screen
+  // ========================================
+
+  if (!data) {
+    return (
+      <LearningLayout
+        title="My Profile"
+        subtitle="Track your personal learning progress."
+        eyebrow="Your learning journey"
+      >
+
+        <div className="pf-page">
+
+          <div className="pf-state pf-panel">
+
+            <div className="pf-error-icon">
+              <AlertCircle size={30} />
+            </div>
+
+            <h2>Unable to load profile</h2>
+
+            <p role="alert">
+              {error ||
+                "No profile data available."}
+            </p>
+
+            <button
+              type="button"
+              className="pf-btn pf-btn-primary"
+              onClick={() => fetchProfile()}
+            >
+              <RefreshCw size={16} />
+              Try again
+            </button>
+
+          </div>
+
+        </div>
+
+      </LearningLayout>
+    );
+  }
+
+  // ========================================
+  // Existing Backend Response
+  // ========================================
+
+  const user = data.user || {};
+  const questions = data.questions || {};
+  const dsa = data.dsa || {};
+  const mcq = data.mcq || {};
+
+  const userName =
+    user.name || "Student";
+
+  const userEmail =
+    user.email || "Not available";
+
+  const memberSince =
+    formatDate(user.createdAt);
+
+  const avatarLetter =
+    userName.trim().charAt(0).toUpperCase()
+      || "U";
+
+  // ========================================
+  // Interview Questions Progress
+  // ========================================
+
+  const questionsSeen = count(
+    questions.seen
+  );
+
+  const questionsTotal = count(
+    questions.total
+  );
+
+  const questionsPct = percentage(
+    questionsSeen,
+    questionsTotal
+  );
+
+  // ========================================
+  // DSA Progress
+  // ========================================
+
+  const dsaSeen = count(dsa.seen);
+
+  const dsaSolved = count(dsa.solved);
+
+  const dsaTotal = count(dsa.total);
+
+  const dsaPct = percentage(
+    dsaSolved,
+    dsaTotal
+  );
+
+  // ========================================
+  // MCQ Progress
+  // ========================================
+
+  const mcqAttempted = count(
+    mcq.attempted
+  );
+
+  const mcqSolved = count(
+    mcq.solved
+  );
+
+  const mcqTotal = count(
+    mcq.total
+  );
+
+  const mcqPct = percentage(
+    mcqSolved,
+    mcqTotal
+  );
+
+  // ========================================
+  // Overall Progress
+  // ========================================
+
+  const totalItems =
+    questionsTotal +
+    dsaTotal +
+    mcqTotal;
+
+  const totalSeen =
+    questionsSeen +
+    dsaSeen +
+    mcqAttempted;
+
+  const totalSolved =
+    dsaSolved +
+    mcqSolved;
+
+  const remaining = Math.max(
+    0,
+    totalItems - totalSeen
+  );
+
+  const overallPct = percentage(
+    totalSeen,
+    totalItems
+  );
+
+  // ========================================
+  // Overview Cards
+  // ========================================
+
+  const overviewCards = [
+    {
+      icon: BookOpen,
+      label: "Questions seen",
+      value: questionsSeen,
+      total: questionsTotal,
+      sub: `${questionsPct}% complete`,
+      type: "questions",
+    },
+    {
+      icon: BrainCircuit,
+      label: "DSA seen",
+      value: dsaSeen,
+      total: dsaTotal,
+      sub: `${Math.max(
+        0,
+        dsaTotal - dsaSeen
+      )} remaining`,
+      type: "dsa",
+    },
+    {
+      icon: CheckCircle2,
+      label: "DSA solved",
+      value: dsaSolved,
+      total: dsaTotal,
+      sub: `${dsaPct}% solved`,
+      type: "solved",
+    },
+    {
+      icon: Target,
+      label: "MCQ solved",
+      value: mcqSolved,
+      total: mcqTotal,
+      sub: `${mcqPct}% solved`,
+      type: "mcq",
+    },
+  ];
+
+  // ========================================
+  // Main Profile UI
+  // ========================================
 
   return (
-    <div style={styles.page}>
-      <Navbar />
-    <h2 className="page-title">My Profile</h2>
-      <div style={styles.container}>
-        {/* User Info Card */}
-        <div style={styles.card}>
-          <div style={styles.avatar}>
-            {user.name.charAt(0).toUpperCase()}
-          </div>
-          <div>
-            <h2 style={{ margin: "0 0 4px" }}>{user.name}</h2>
-            <p style={{ margin: "0 0 4px", color: "#64748b", fontSize: 14 }}>📧 {user.email}</p>
-            <p style={{ margin: 0, color: "#94a3b8", fontSize: 13 }}>🗓️ Member since {memberSince}</p>
-          </div>
-        </div>
+    <LearningLayout
+      title="My Profile"
+      subtitle="Manage your learning journey and track your progress."
+      eyebrow="Your learning journey"
+    >
 
-        {/* Overview Stats */}
-        <div style={styles.statsGrid}>
-          <StatCard icon="📚" label="Questions Seen"   value={`${questions.seen} / ${questions.total}`} sub={`${qPct}% complete`} color="#11998e" />
-          <StatCard icon="🧠" label="DSA Seen"         value={`${dsa.seen} / ${dsa.total}`}             sub={`${dsa.total - dsa.seen} remaining`} color="#6366f1" />
-          <StatCard icon="✅" label="DSA Solved"       value={`${dsa.solved} / ${dsa.total}`}           sub={`${dsaPct}% solved`} color="#16a34a" />
-          <StatCard icon="🎯" label="MCQ Solved"       value={`${mcq.solved} / ${mcq.total}`}           sub={`${mcqPct}% solved`} color="#0ea5e9" />
-        </div>
+      <div className="pf-page">
+
+        {/* Refresh Error */}
+
+        {error && (
+          <div
+            className="pf-error-banner"
+            role="alert"
+          >
+
+            <AlertCircle size={18} />
+
+            <div>
+
+              <strong>
+                Unable to refresh profile
+              </strong>
+
+              <p>{error}</p>
+
+              <p>
+                Showing previously loaded data.
+              </p>
+
+            </div>
+
+          </div>
+        )}
+
+        {/* User Information Card */}
+
+        <motion.section
+          className="pf-panel pf-user-card"
+          initial={
+            reduceMotion
+              ? false
+              : { opacity: 0, y: 8 }
+          }
+          animate={{
+            opacity: 1,
+            y: 0,
+          }}
+          transition={{
+            duration: reduceMotion ? 0 : 0.3,
+          }}
+        >
+
+          <div className="pf-user-main">
+
+            <div className="pf-avatar">
+              {avatarLetter}
+            </div>
+
+            <div className="pf-user-info">
+
+              <span className="pf-account-label">
+                <User size={12} />
+                Personal account
+              </span>
+
+              <h2>{userName}</h2>
+
+              <div className="pf-user-detail">
+
+                <Mail size={15} />
+
+                <span>{userEmail}</span>
+
+              </div>
+
+              <div className="pf-user-detail">
+
+                <CalendarDays size={15} />
+
+                <span>
+                  Member since {memberSince}
+                </span>
+
+              </div>
+
+            </div>
+
+          </div>
+
+          <button
+            type="button"
+            className="pf-btn pf-btn-secondary"
+            disabled={refreshing}
+            onClick={() => fetchProfile(true)}
+          >
+
+            <RefreshCw
+              size={16}
+              className={
+                refreshing ? "pf-spin" : ""
+              }
+            />
+
+            {refreshing
+              ? "Refreshing..."
+              : "Refresh profile"}
+
+          </button>
+
+        </motion.section>
+
+        {/* Learning Overview */}
+
+        <section className="pf-overview">
+
+          <div className="pf-section-heading">
+
+            <h2>Learning overview</h2>
+
+            <p>
+              Your progress across all learning
+              modules.
+            </p>
+
+          </div>
+
+          <div className="pf-stats-grid">
+
+            {overviewCards.map(
+              (card, index) => (
+                <StatCard
+                  key={card.label}
+                  {...card}
+                  index={index}
+                  reduceMotion={reduceMotion}
+                />
+              )
+            )}
+
+          </div>
+
+        </section>
 
         {/* Interview Questions Breakdown */}
-        <div style={styles.card}>
-          <h3 style={styles.sectionTitle}>📚 Interview Questions by Category</h3>
-          <div style={styles.breakdownGrid}>
-            {Object.entries(questions.categoryStats)
-              .sort((a, b) => b[1].seen - a[1].seen)
-              .map(([cat, stat]) => (
-                <div key={cat} style={styles.breakdownItem}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                    <span style={{
-                      display: "inline-block",
-                      width: 10, height: 10, borderRadius: "50%",
-                      background: CATEGORY_COLORS[cat] || "#888",
-                      marginRight: 6, flexShrink: 0, marginTop: 3,
-                    }} />
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: 13, color: "#1e293b" }}>{cat}</span>
-                    <span style={{ fontSize: 12, color: "#64748b" }}>{stat.seen}/{stat.total}</span>
-                  </div>
-                  <ProgressBar seen={stat.seen} total={stat.total} color={CATEGORY_COLORS[cat] || "#6366f1"} />
-                </div>
-              ))}
-          </div>
-        </div>
+
+        <BreakdownSection
+          title="Interview Questions by Category"
+          subtitle="Track the interview questions you have explored."
+          icon={BookOpen}
+          items={questions.categoryStats}
+          type="questions"
+          link="/questions"
+          linkText="Practice questions"
+          reduceMotion={reduceMotion}
+        />
 
         {/* DSA Breakdown */}
-        <div style={styles.card}>
-          <h3 style={styles.sectionTitle}>🧠 DSA Problems by Topic</h3>
-          <div style={styles.breakdownGrid}>
-            {Object.entries(dsa.topicStats)
-              .sort((a, b) => b[1].solved - a[1].solved)
-              .map(([topic, stat]) => (
-                <div key={topic} style={styles.breakdownItem}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                    <span style={{
-                      display: "inline-block",
-                      width: 10, height: 10, borderRadius: "50%",
-                      background: TOPIC_COLORS[topic] || "#6366f1",
-                      marginRight: 6, flexShrink: 0, marginTop: 3,
-                    }} />
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: 13, color: "#1e293b" }}>{topic}</span>
-                    <span style={{ fontSize: 12, color: "#64748b" }}>{stat.solved}✅ {stat.seen}👁️/{stat.total}</span>
-                  </div>
-                  <ProgressBar
-                    seen={stat.seen}
-                    solved={stat.solved}
-                    total={stat.total}
-                    color={TOPIC_COLORS[topic] || "#6366f1"}
-                  />
-                </div>
-              ))}
-          </div>
-        </div>
+
+        <BreakdownSection
+          title="DSA Problems by Topic"
+          subtitle="Monitor your viewed and solved DSA problems."
+          icon={BrainCircuit}
+          items={dsa.topicStats}
+          type="dsa"
+          link="/dsa"
+          linkText="Practice DSA"
+          reduceMotion={reduceMotion}
+        />
 
         {/* MCQ Breakdown */}
-        <div style={styles.card}>
-          <h3 style={styles.sectionTitle}>🎯 MCQ Quiz by Category</h3>
-          <div style={styles.breakdownGrid}>
-            {Object.entries(mcq.categoryStats)
-              .sort((a, b) => b[1].solved - a[1].solved)
-              .map(([category, stat]) => (
-                <div key={category} style={styles.breakdownItem}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                    <span style={{
-                      display: "inline-block",
-                      width: 10, height: 10, borderRadius: "50%",
-                      background: MCQ_COLORS[category] || "#6366f1",
-                      marginRight: 6, flexShrink: 0, marginTop: 3,
-                    }} />
-                    <span style={{ flex: 1, fontWeight: 600, fontSize: 13, color: "#1e293b" }}>{category}</span>
-                    <span style={{ fontSize: 12, color: "#64748b" }}>{stat.solved}✅ {stat.attempted}👁️/{stat.total}</span>
-                  </div>
-                  <ProgressBar
-                    seen={stat.attempted}
-                    solved={stat.solved}
-                    total={stat.total}
-                    color={MCQ_COLORS[category] || "#6366f1"}
-                  />
-                </div>
-              ))}
-          </div>
-        </div>
 
-        {/* Overall progress summary */}
-        <div style={{ ...styles.card, background: "linear-gradient(135deg, #1e293b, #334155)", color: "white" }}>
-          <h3 style={{ margin: "0 0 16px", color: "white" }}>🏆 Overall Progress</h3>
-          <div style={styles.overallGrid}>
-            <div style={styles.overallStat}>
-              <div style={styles.overallNum}>{questions.seen + dsa.seen + mcq.attempted}</div>
-              <div style={styles.overallLabel}>Total Items Seen</div>
+        <BreakdownSection
+          title="MCQ Quiz by Category"
+          subtitle="Review your attempted and solved quiz questions."
+          icon={Target}
+          items={mcq.categoryStats}
+          type="mcq"
+          link="/quiz"
+          linkText="Start quiz"
+          reduceMotion={reduceMotion}
+        />
+
+        {/* Overall Progress */}
+
+        <section className="pf-panel pf-overall">
+
+          <div className="pf-panel-heading">
+
+            <div className="pf-panel-icon">
+              <BarChart3 size={21} />
             </div>
-            <div style={styles.overallStat}>
-              <div style={{ ...styles.overallNum, color: "#4ade80" }}>{dsa.solved + mcq.solved}</div>
-              <div style={styles.overallLabel}>Problems Solved</div>
+
+            <div>
+
+              <h2>Overall progress</h2>
+
+              <p>
+                A summary of your complete
+                learning journey.
+              </p>
+
             </div>
-            <div style={styles.overallStat}>
-              <div style={{ ...styles.overallNum, color: "#60a5fa" }}>
-                {questions.total + dsa.total + mcq.total - questions.seen - dsa.seen - mcq.attempted}
+
+          </div>
+
+          <div className="pf-overall-grid">
+
+            <div className="pf-overall-item">
+
+              <div className="pf-overall-icon">
+                <BookOpen size={20} />
               </div>
-              <div style={styles.overallLabel}>Still To Explore</div>
+
+              <strong>{totalSeen}</strong>
+
+              <span>Total items seen</span>
+
             </div>
+
+            <div className="pf-overall-item success">
+
+              <div className="pf-overall-icon">
+                <CheckCircle2 size={20} />
+              </div>
+
+              <strong>{totalSolved}</strong>
+
+              <span>Problems solved</span>
+
+            </div>
+
+            <div className="pf-overall-item remaining">
+
+              <div className="pf-overall-icon">
+                <Compass size={20} />
+              </div>
+
+              <strong>{remaining}</strong>
+
+              <span>Still to explore</span>
+
+            </div>
+
           </div>
-        </div>
+
+          <div className="pf-overall-progress">
+
+            <div className="pf-overall-progress-header">
+
+              <span>Content explored</span>
+
+              <strong>{overallPct}%</strong>
+
+            </div>
+
+            <div
+              className="pf-overall-track"
+              role="progressbar"
+              aria-label="Overall content explored"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={overallPct}
+            >
+
+              <motion.div
+                className="pf-overall-fill"
+                initial={
+                  reduceMotion
+                    ? false
+                    : { width: 0 }
+                }
+                animate={{
+                  width: `${overallPct}%`,
+                }}
+                transition={{
+                  duration: reduceMotion
+                    ? 0
+                    : 0.5,
+                }}
+              />
+
+            </div>
+
+            <p>
+              You have explored {totalSeen} of{" "}
+              {totalItems} available learning items.
+            </p>
+
+          </div>
+
+        </section>
+
+        {/* Continue Learning */}
+
+        <section className="pf-panel pf-continue-card">
+
+          <div>
+
+            <h2>Keep learning consistently</h2>
+
+            <p>
+              Small steps every day lead to
+              stronger interview preparation.
+            </p>
+
+          </div>
+
+          <Link
+            to="/dashboard"
+            className="pf-btn pf-btn-primary"
+          >
+            Continue learning
+            <ArrowRight size={16} />
+          </Link>
+
+        </section>
+
       </div>
-    </div>
+
+    </LearningLayout>
   );
 }
-
-function StatCard({ icon, label, value, sub, color }) {
-  return (
-    <div style={{ ...styles.statCard, borderTop: `3px solid ${color}` }}>
-      <div style={{ fontSize: 24, marginBottom: 8 }}>{icon}</div>
-      <div style={{ fontSize: 22, fontWeight: 800, color }}>{value}</div>
-      <div style={{ fontSize: 13, color: "#64748b", marginTop: 4, fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>{sub}</div>
-    </div>
-  );
-}
-
-function Centered({ msg, color }) {
-  return (
-    <div style={{ textAlign: "center", marginTop: 80, fontSize: 18, color: color || "#555" }}>
-      {msg}
-    </div>
-  );
-}
-
-const styles = {
-  page: { margin: 0, fontFamily: "Arial, sans-serif", backgroundColor: "#f1f5f9", minHeight: "100vh" },
-  navbar: {
-    backgroundColor: "#1e293b", color: "white",
-    padding: "14px 20px", display: "flex",
-    justifyContent: "space-between", alignItems: "center",
-  },
-  navLink: {
-    color: "rgba(255,255,255,0.8)", textDecoration: "none",
-    fontSize: 14, padding: "5px 10px",
-    borderRadius: 5, border: "1px solid rgba(255,255,255,0.2)",
-  },
-  container: { maxWidth: 820, margin: "0 auto", padding: 20 },
-  card: {
-    background: "white", borderRadius: 12,
-    padding: 24, boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-    marginBottom: 20, display: "block",
-  },
-  avatar: {
-    width: 60, height: 60, borderRadius: "50%",
-    background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-    color: "white", fontSize: 28, fontWeight: 800,
-    display: "inline-flex", alignItems: "center", justifyContent: "center",
-    marginRight: 18, verticalAlign: "middle",
-    flexShrink: 0,
-  },
-  statsGrid: { display: "flex", gap: 16, marginBottom: 20, flexWrap: "wrap" },
-  statCard: {
-    flex: 1, minWidth: 160, background: "white",
-    borderRadius: 12, padding: "18px 20px",
-    boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
-  },
-  sectionTitle: { margin: "0 0 18px", fontSize: 16, color: "#1e293b" },
-  breakdownGrid: { display: "flex", flexDirection: "column", gap: 16 },
-  breakdownItem: { display: "flex", flexDirection: "column" },
-  overallGrid: { display: "flex", gap: 20, flexWrap: "wrap" },
-  overallStat: { flex: 1, textAlign: "center" },
-  overallNum: { fontSize: 32, fontWeight: 800, color: "white" },
-  overallLabel: { fontSize: 12, color: "rgba(255,255,255,0.6)", marginTop: 4 },
-};

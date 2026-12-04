@@ -1,74 +1,205 @@
-import { Link, useNavigate } from "react-router-dom";
+import React, { useState } from "react";
+import {
+  NavLink,
+  Link,
+  useNavigate,
+} from "react-router-dom";
+
+import {
+  motion,
+  AnimatePresence,
+} from "framer-motion";
+
+import {
+  Code2,
+  LayoutDashboard,
+  BookOpen,
+  BrainCircuit,
+  Terminal,
+  ClipboardList,
+  RefreshCw,
+  BarChart3,
+  User,
+  LogOut,
+  Menu,
+  X,
+} from "lucide-react";
+
+import "../styles/LearningTheme.css";
+
+const navigation = [
+  {
+    label: "Dashboard",
+    path: "/dashboard",
+    icon: LayoutDashboard,
+  },
+  {
+    label: "Questions",
+    path: "/questions",
+    icon: BookOpen,
+  },
+  {
+    label: "DSA",
+    path: "/dsa",
+    icon: BrainCircuit,
+  },
+  {
+    label: "Coding",
+    path: "/coding",
+    icon: Terminal,
+  },
+  {
+    label: "Quiz",
+    path: "/quiz",
+    icon: ClipboardList,
+  },
+  {
+    label: "SRS Practice",
+    path: "/srs-practice",
+    icon: RefreshCw,
+  },
+  {
+    label: "SRS Stats",
+    path: "/srs-stats",
+    icon: BarChart3,
+  },
+  {
+    label: "Profile",
+    path: "/profile",
+    icon: User,
+  },
+];
 
 export default function Navbar() {
   const navigate = useNavigate();
 
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+
     navigate("/login");
   };
 
   return (
-    <nav style={styles.navbar}>
-      <h2 style={styles.logo}>Smart Interview Prep</h2>
+    <header className="learn-navbar">
 
-      <div style={styles.menu}>
-        <Link to="/dashboard" style={styles.link}>Dashboard</Link>
-        <Link to="/questions" style={styles.link}>Questions</Link>
-        <Link to="/dsa" style={styles.link}>DSA</Link>
-        <Link to="/coding" style={styles.link}>Coding Practice</Link>
-        <Link to="/quiz" style={styles.link}>Quiz</Link>
-        <Link to="/srs-practice" style={styles.link}>SRS Practice</Link>
-        <Link to="/srs-stats" style={styles.link}>SRS Stats</Link>
-        <Link to="/profile" style={styles.link}>Profile</Link>
+      <div className="learn-navbar-inner">
 
-        <button style={styles.logoutBtn} onClick={handleLogout}>
-          Logout
+        <Link
+          to="/dashboard"
+          className="learn-brand"
+        >
+          <div className="learn-brand-icon">
+            <Code2 size={23} />
+          </div>
+
+          <span>
+            Smart<span className="learn-accent">
+              Interview.
+            </span>
+          </span>
+        </Link>
+
+        {/* Desktop Navigation */}
+
+        <nav
+          className="learn-desktop-nav"
+          aria-label="Main navigation"
+        >
+          {navigation.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  `learn-nav-link ${
+                    isActive ? "active" : ""
+                  }`
+                }
+              >
+                <Icon size={16} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        <button
+          className="learn-logout"
+          onClick={handleLogout}
+          title="Logout"
+        >
+          <LogOut size={17} />
+          <span>Logout</span>
         </button>
+
+        {/* Mobile Menu Button */}
+
+        <button
+          className="learn-menu-toggle"
+          onClick={() => setMenuOpen(!menuOpen)}
+          aria-label="Toggle navigation"
+          aria-expanded={menuOpen}
+        >
+          {menuOpen ? (
+            <X size={23} />
+          ) : (
+            <Menu size={23} />
+          )}
+        </button>
+
       </div>
-    </nav>
+
+      {/* Mobile Navigation */}
+
+      <AnimatePresence>
+        {menuOpen && (
+          <motion.nav
+            className="learn-mobile-nav"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{
+              opacity: 1,
+              height: "auto",
+            }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            {navigation.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `learn-nav-link ${
+                      isActive ? "active" : ""
+                    }`
+                  }
+                >
+                  <Icon size={18} />
+                  {item.label}
+                </NavLink>
+              );
+            })}
+
+            <button
+              className="learn-logout mobile"
+              onClick={handleLogout}
+            >
+              <LogOut size={18} />
+              Logout
+            </button>
+
+          </motion.nav>
+        )}
+      </AnimatePresence>
+
+    </header>
   );
 }
-
-const styles = {
-  navbar: {
-    background: "#1e293b",
-    color: "white",
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "15px 30px",
-    boxShadow: "0 2px 10px rgba(0,0,0,0.2)",
-  },
-
-  logo: {
-    margin: 0,
-    fontSize: "30px",
-    fontWeight: "bold",
-  },
-
-  menu: {
-    display: "flex",
-    gap: "20px",
-    alignItems: "center",
-  },
-
-  link: {
-    color: "white",
-    textDecoration: "none",
-    fontWeight: "600",
-    padding: "8px 12px",
-    borderRadius: "5px",
-  },
-
-  logoutBtn: {
-    background: "#ef4444",
-    color: "white",
-    border: "none",
-    padding: "10px 18px",
-    borderRadius: "6px",
-    cursor: "pointer",
-    fontWeight: "bold",
-  },
-};
