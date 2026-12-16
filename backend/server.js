@@ -375,14 +375,11 @@ if (fs.existsSync(frontendBuildPath)) {
     express.static(frontendBuildPath)
   );
 
-  app.get("*", (req, res) => {
-    return res.sendFile(
-      path.join(
-        frontendBuildPath,
-        "index.html"
-      )
-    );
-  });
+  app.get("/{*splat}", (req, res) => {
+  res.sendFile(
+    path.join(frontendBuildPath, "index.html")
+  );
+});
 
 } else {
   app.get("/", (req, res) => {
@@ -417,26 +414,21 @@ async function startServer() {
     await QuizSession.init();
 
     await ProctoringLog.init();
+await SRSCard.init();
 
+    await AuditLog.createCollection();
+await AuditLog.createIndexes();
+
+console.log("AuditLog collection initialized successfully");
+console.log("AuditLog database:", AuditLog.db.name);
+console.log("AuditLog collection:", AuditLog.collection.name);
     console.log(
       "Quiz database indexes initialized"
     );
 
-    // ====================================
-    // INITIALIZE SRS MODEL
-    // ====================================
-
-    await SRSCard.init();
-
     console.log(
       "SRS database indexes initialized"
     );
-
-    // ====================================
-    // INITIALIZE AUDIT LOG MODEL
-    // ====================================
-
-    await AuditLog.init();
 
     console.log(
       "AuditLog indexes initialized"
