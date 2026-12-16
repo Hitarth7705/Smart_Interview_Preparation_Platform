@@ -10,14 +10,13 @@ import {
   MessageSquare,
   Code2,
   ListChecks,
-  BarChart3,
-  ClipboardList,
   Settings,
   GraduationCap,
   ClipboardCheck,
   LogOut,
   Brain,
   ChartNoAxesCombined,
+  
 } from "lucide-react";
 
 const navigation = [
