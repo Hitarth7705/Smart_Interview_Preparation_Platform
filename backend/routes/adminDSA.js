@@ -11,10 +11,28 @@ const authorizeRoles = require(
   "../middleware/authorizeRoles"
 );
 
+// Audit middleware
+const {
+  setAuditContext,
+} = require("../middleware/auditMiddleware");
+
+// Audit snapshots
+const {
+  dsaSnapshot,
+} = require("../utils/auditSnapshots");
+
 const router = express.Router();
+
+// ========================================
+// AUTHENTICATION AND AUTHORIZATION
+// ========================================
 
 router.use(authMiddleware);
 router.use(authorizeRoles("admin"));
+
+// ========================================
+// CONFIGURATION
+// ========================================
 
 const TOPICS =
   DSAQuestion.schema.path("topic").enumValues;
@@ -70,6 +88,10 @@ function validateId(id) {
     throw httpError(400, "Invalid DSA problem ID");
   }
 }
+
+// ========================================
+// NORMALIZE AND VALIDATE PROBLEM
+// ========================================
 
 function normalizeProblem(body, includeNumber = true) {
   if (
@@ -312,6 +334,7 @@ router.get("/", async (req, res) => {
 
     const filter = {};
 
+    // Filter by topic
     if (topic && topic !== "all") {
       if (!TOPICS.includes(topic)) {
         throw httpError(400, "Invalid topic");
@@ -320,6 +343,7 @@ router.get("/", async (req, res) => {
       filter.topic = topic;
     }
 
+    // Filter by difficulty
     if (difficulty && difficulty !== "all") {
       if (!DIFFICULTIES.includes(difficulty)) {
         throw httpError(400, "Invalid difficulty");
@@ -328,6 +352,7 @@ router.get("/", async (req, res) => {
       filter.difficulty = difficulty;
     }
 
+    // Filter by status
     if (status === "active") {
       filter.isActive = { $ne: false };
 
@@ -338,6 +363,7 @@ router.get("/", async (req, res) => {
       throw httpError(400, "Invalid status");
     }
 
+    // Search functionality
     if (search) {
       const escaped = search.replace(
         /[.*+?^${}()|[\]\\]/g,
@@ -414,7 +440,8 @@ router.get("/:id", async (req, res) => {
 });
 
 // ========================================
-// CREATE DSA PROBLEM
+// PART A — CREATE DSA PROBLEM
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/", async (req, res) => {
@@ -422,6 +449,26 @@ router.post("/", async (req, res) => {
     const data = normalizeProblem(req.body);
 
     const problem = await DSAQuestion.create(data);
+
+    // ====================================
+    // AUDIT LOG — CREATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "CREATE",
+      module: "DSA",
+
+      description:
+        "Administrator created a DSA problem",
+
+      resourceId: problem._id,
+      resourceType: "DSAQuestion",
+
+      resourceName:
+        `DSA #${problem.dsaNumber} - ${problem.title}`,
+
+      after: dsaSnapshot(problem),
+    });
 
     return res.status(201).json({
       success: true,
@@ -435,7 +482,8 @@ router.post("/", async (req, res) => {
 });
 
 // ========================================
-// BULK IMPORT
+// PART E — BULK IMPORT DSA PROBLEMS
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/bulk-import", async (req, res) => {
@@ -482,6 +530,8 @@ router.post("/bulk-import", async (req, res) => {
       );
     }
 
+    // MongoDB transaction prevents partial imports
+
     await DSAQuestion.db.transaction(
       async (session) => {
         await DSAQuestion.insertMany(
@@ -493,6 +543,28 @@ router.post("/bulk-import", async (req, res) => {
         );
       }
     );
+
+    // ====================================
+    // AUDIT LOG — BULK IMPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "BULK_IMPORT",
+      module: "DSA",
+
+      description:
+        `Administrator imported ${validProblems.length} DSA problems`,
+
+      resourceType: "DSAQuestion",
+
+      metadata: {
+        operation: "BULK_IMPORT",
+
+        importedCount: validProblems.length,
+
+        dsaNumbers: numbers,
+      },
+    });
 
     return res.status(201).json({
       success: true,
@@ -506,7 +578,8 @@ router.post("/bulk-import", async (req, res) => {
 });
 
 // ========================================
-// UPDATE DSA PROBLEM
+// PART B — UPDATE DSA PROBLEM
+// WITH AUDIT LOGGING
 // ========================================
 
 router.put("/:id", async (req, res) => {
@@ -517,6 +590,24 @@ router.put("/:id", async (req, res) => {
       req.body,
       false
     );
+
+    // Retrieve original DSA problem
+
+    const existingProblem =
+      await DSAQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingProblem) {
+      throw httpError(404, "Problem not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      dsaSnapshot(existingProblem);
+
+    // Update DSA problem
 
     const problem =
       await DSAQuestion.findByIdAndUpdate(
@@ -532,6 +623,27 @@ router.put("/:id", async (req, res) => {
       throw httpError(404, "Problem not found");
     }
 
+    // ====================================
+    // AUDIT LOG — UPDATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "UPDATE",
+      module: "DSA",
+
+      description:
+        "Administrator updated a DSA problem",
+
+      resourceId: problem._id,
+      resourceType: "DSAQuestion",
+
+      resourceName:
+        `DSA #${problem.dsaNumber} - ${problem.title}`,
+
+      before: beforeAudit,
+      after: dsaSnapshot(problem),
+    });
+
     return res.json({
       success: true,
       message: "DSA problem updated successfully",
@@ -544,12 +656,31 @@ router.put("/:id", async (req, res) => {
 });
 
 // ========================================
-// ARCHIVE DSA PROBLEM
+// PART C — ARCHIVE DSA PROBLEM
+// WITH AUDIT LOGGING
 // ========================================
 
 router.delete("/:id", async (req, res) => {
   try {
     validateId(req.params.id);
+
+    // Retrieve original DSA problem
+
+    const existingProblem =
+      await DSAQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingProblem) {
+      throw httpError(404, "Problem not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      dsaSnapshot(existingProblem);
+
+    // Archive DSA problem
 
     const problem =
       await DSAQuestion.findByIdAndUpdate(
@@ -567,6 +698,27 @@ router.delete("/:id", async (req, res) => {
       throw httpError(404, "Problem not found");
     }
 
+    // ====================================
+    // AUDIT LOG — ARCHIVE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "ARCHIVE",
+      module: "DSA",
+
+      description:
+        "Administrator archived a DSA problem",
+
+      resourceId: problem._id,
+      resourceType: "DSAQuestion",
+
+      resourceName:
+        `DSA #${problem.dsaNumber} - ${problem.title}`,
+
+      before: beforeAudit,
+      after: dsaSnapshot(problem),
+    });
+
     return res.json({
       success: true,
       message: "DSA problem archived successfully",
@@ -578,12 +730,31 @@ router.delete("/:id", async (req, res) => {
 });
 
 // ========================================
-// RESTORE DSA PROBLEM
+// PART D — RESTORE DSA PROBLEM
+// WITH AUDIT LOGGING
 // ========================================
 
 router.patch("/:id/restore", async (req, res) => {
   try {
     validateId(req.params.id);
+
+    // Retrieve original DSA problem
+
+    const existingProblem =
+      await DSAQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingProblem) {
+      throw httpError(404, "Problem not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      dsaSnapshot(existingProblem);
+
+    // Restore DSA problem
 
     const problem =
       await DSAQuestion.findByIdAndUpdate(
@@ -601,6 +772,27 @@ router.patch("/:id/restore", async (req, res) => {
       throw httpError(404, "Problem not found");
     }
 
+    // ====================================
+    // AUDIT LOG — RESTORE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "RESTORE",
+      module: "DSA",
+
+      description:
+        "Administrator restored a DSA problem",
+
+      resourceId: problem._id,
+      resourceType: "DSAQuestion",
+
+      resourceName:
+        `DSA #${problem.dsaNumber} - ${problem.title}`,
+
+      before: beforeAudit,
+      after: dsaSnapshot(problem),
+    });
+
     return res.json({
       success: true,
       message: "DSA problem restored successfully",
@@ -611,5 +803,9 @@ router.patch("/:id/restore", async (req, res) => {
     return handleError(res, error);
   }
 });
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
 
 module.exports = router;

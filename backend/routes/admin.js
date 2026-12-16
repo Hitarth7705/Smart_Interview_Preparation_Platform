@@ -11,6 +11,13 @@ const InterviewQuestion = require("../models/InterviewQuestion");
 const DSAQuestion = require("../models/DSAQuestion");
 const MCQQuestion = require("../models/MCQQuestion");
 const router = express.Router();
+const {
+  createAuditLog,
+} = require("../services/auditService");
+
+const {
+  markAuditRecorded,
+} = require("../middleware/auditMiddleware");
 
 // All admin routes require authentication and admin role
 router.use(authMiddleware);
@@ -306,79 +313,140 @@ router.get("/users/:id", async (req, res) => {
       message: "Unable to fetch user details",
     });
   }
-});
-// ========================================
-// UPDATE USER ROLE
+});// ========================================
+// UPDATE USER ROLE WITH ATOMIC AUDIT
 // ========================================
 
 router.patch("/users/:id/role", async (req, res) => {
+  const allowedRoles = [
+    "student",
+    "admin",
+    "recruiter",
+    "placement_officer",
+  ];
+
+  const { id } = req.params;
+  const { role } = req.body;
+
+  if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid user ID",
+    });
+  }
+
+  if (!allowedRoles.includes(role)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid role",
+    });
+  }
+
+  if (String(req.user.id) === id) {
+    return res.status(403).json({
+      success: false,
+      message: "You cannot change your own role",
+    });
+  }
+
   try {
-    const { id } = req.params;
-    const { role } = req.body;
+    let updatedUser;
+    let unchanged = false;
 
-    const allowedRoles = [
-      "student",
-      "admin",
-      "recruiter",
-      "placement_officer",
-    ];
+    await User.db.transaction(
+      async (dbSession) => {
+        const user = await User.findById(id)
+          .select("_id name email role")
+          .session(dbSession);
 
-    if (!mongoose.isValidObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID",
-      });
-    }
+        if (!user) {
+          const error = new Error("User not found");
+          error.status = 404;
+          throw error;
+        }
 
-    if (!allowedRoles.includes(role)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid role",
-      });
-    }
+        if (user.role === "admin") {
+          const error = new Error(
+            "Existing administrator roles cannot be modified"
+          );
 
-    // Prevent administrators from changing their own role
-    if (id === req.user.id.toString()) {
-      return res.status(400).json({
-        success: false,
-        message: "You cannot change your own role",
-      });
-    }
+          error.status = 403;
+          throw error;
+        }
 
-    // Prevent modification of existing administrator accounts
-    const user = await User.findOneAndUpdate(
-      {
-        _id: id,
-        role: { $ne: "admin" },
-      },
-      {
-        $set: { role },
-      },
-      {
-        new: true,
-        runValidators: true,
+        if (user.role === role) {
+          unchanged = true;
+          updatedUser = user.toObject();
+          return;
+        }
+
+        unchanged = false;
+
+        const oldRole = user.role;
+
+        user.role = role;
+
+        await user.save({
+          session: dbSession,
+        });
+
+        await createAuditLog({
+          req,
+
+          action: "ROLE_CHANGE",
+          module: "USERS",
+
+          description:
+            `Changed user role from ${oldRole} to ${role}`,
+
+          resourceId: user._id,
+          resourceType: "User",
+          resourceName: user.name,
+
+          before: {
+            role: oldRole,
+          },
+
+          after: {
+            role: user.role,
+          },
+
+          status: "SUCCESS",
+          statusCode: 200,
+
+          dbSession,
+        });
+
+        updatedUser = user.toObject();
       }
-    ).select("_id name email role createdAt updatedAt");
+    );
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found or protected administrator account",
-      });
+    if (!unchanged) {
+      markAuditRecorded(req);
     }
 
-    return res.status(200).json({
+    return res.json({
       success: true,
-      message: "User role updated successfully",
-      user,
+
+      message: unchanged
+        ? "User already has this role"
+        : "User role updated successfully",
+
+      user: updatedUser,
     });
 
   } catch (error) {
-    console.error("Update role error:", error.message);
+    console.error(
+      "Role update failed:",
+      error.name
+    );
 
-    return res.status(500).json({
+    return res.status(error.status || 500).json({
       success: false,
-      message: "Failed to update user role",
+
+      message: error.status
+        ? error.message
+        : "Unable to update user role",
     });
   }
 });

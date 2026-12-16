@@ -10,7 +10,8 @@
     "seed:questions": "node seedQuestions.js",
     "seed:dsa": "node seedDSA.js",
     "seed:mcq": "node seedMCQ.js",
-    "seed:coding": "node seedCodingQuestions.js"
+    "seed:coding": "node seedCodingQuestions.js",
+    "test:audit": "node --test tests/auditSecurity.test.js"
   },
   "dependencies": {
     "axios": "^1.21.1",

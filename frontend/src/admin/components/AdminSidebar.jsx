@@ -69,7 +69,7 @@ const navigation = [
   {
     label: "Audit Logs",
     path: "/admin/audit-logs",
-    icon: ClipboardList,
+    icon: ShieldCheck,
   },
   {
     label: "Settings",

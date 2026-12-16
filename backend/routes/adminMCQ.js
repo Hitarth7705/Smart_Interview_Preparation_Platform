@@ -1,5 +1,6 @@
 const express = require("express");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 
 const MCQQuestion = require("../models/MCQQuestion");
 
@@ -11,15 +12,78 @@ const authorizeRoles = require(
   "../middleware/authorizeRoles"
 );
 
+// Audit middleware
+const {
+  setAuditContext,
+} = require("../middleware/auditMiddleware");
+
 const router = express.Router();
+
+// ========================================
+// AUTHENTICATION AND AUTHORIZATION
+// ========================================
 
 router.use(authMiddleware);
 router.use(authorizeRoles("admin"));
+
+// ========================================
+// CONFIGURATION
+// ========================================
 
 const CATEGORIES =
   MCQQuestion.schema.path("category").enumValues;
 
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
+
+// ========================================
+// AUDIT SNAPSHOT HELPERS
+// ========================================
+
+function fingerprint(value) {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(value ?? null))
+    .digest("hex");
+}
+
+function mcqSnapshot(question) {
+  if (!question) {
+    return null;
+  }
+
+  const options = (question.options || []).map(
+    (option) =>
+      typeof option === "string"
+        ? option
+        : option.text
+  );
+
+  return {
+    questionId: question.questionId,
+
+    category: question.category,
+
+    topic: question.topic,
+
+    difficulty: question.difficulty,
+
+    isActive: question.isActive !== false,
+
+    archivedAt: question.archivedAt ?? null,
+
+    optionCount: options.length,
+
+    questionHash: fingerprint(
+      question.question
+    ),
+
+    optionsHash: fingerprint(options),
+
+    explanationHash: fingerprint(
+      question.explanation
+    ),
+  };
+}
 
 // ========================================
 // HELPER FUNCTIONS
@@ -119,6 +183,8 @@ function normalizeMCQ(body, includeId = true) {
     difficulty: body.difficulty,
   };
 
+  // Validate question ID
+
   if (includeId) {
     const questionId = Number(body.questionId);
 
@@ -132,13 +198,19 @@ function normalizeMCQ(body, includeId = true) {
     data.questionId = questionId;
   }
 
+  // Validate category
+
   if (!CATEGORIES.includes(data.category)) {
     fail(400, "Invalid category");
   }
 
+  // Validate difficulty
+
   if (!DIFFICULTIES.includes(data.difficulty)) {
     fail(400, "Invalid difficulty");
   }
+
+  // Validate options
 
   if (
     !Array.isArray(body.options) ||
@@ -146,6 +218,8 @@ function normalizeMCQ(body, includeId = true) {
   ) {
     fail(400, "Exactly four options are required");
   }
+
+  // Validate correct answer
 
   if (
     body.correctAnswerIndex === "" ||
@@ -181,6 +255,8 @@ function normalizeMCQ(body, includeId = true) {
     })
   );
 
+  // Prevent duplicate options
+
   const uniqueOptions = new Set(
     options.map((option) =>
       option.text.toLowerCase()
@@ -199,6 +275,7 @@ function normalizeMCQ(body, includeId = true) {
 
 // ========================================
 // MCQ STATISTICS
+// GET /api/admin/mcq/stats
 // ========================================
 
 router.get("/stats", async (req, res) => {
@@ -211,6 +288,7 @@ router.get("/stats", async (req, res) => {
       difficultyStats,
       lastQuestion,
     ] = await Promise.all([
+
       MCQQuestion.countDocuments(),
 
       MCQQuestion.countDocuments({
@@ -222,7 +300,11 @@ router.get("/stats", async (req, res) => {
       }),
 
       MCQQuestion.aggregate([
-        { $match: { isActive: true } },
+        {
+          $match: {
+            isActive: true,
+          },
+        },
 
         {
           $group: {
@@ -231,11 +313,19 @@ router.get("/stats", async (req, res) => {
           },
         },
 
-        { $sort: { count: -1 } },
+        {
+          $sort: {
+            count: -1,
+          },
+        },
       ]),
 
       MCQQuestion.aggregate([
-        { $match: { isActive: true } },
+        {
+          $match: {
+            isActive: true,
+          },
+        },
 
         {
           $group: {
@@ -246,7 +336,9 @@ router.get("/stats", async (req, res) => {
       ]),
 
       MCQQuestion.findOne()
-        .sort({ questionId: -1 })
+        .sort({
+          questionId: -1,
+        })
         .select("questionId")
         .lean(),
     ]);
@@ -258,6 +350,7 @@ router.get("/stats", async (req, res) => {
         totalQuestions,
         activeQuestions,
         archivedQuestions,
+
         totalCategories: categoryStats.length,
 
         nextQuestionId:
@@ -266,7 +359,9 @@ router.get("/stats", async (req, res) => {
 
       categoryStats,
       difficultyStats,
+
       categories: CATEGORIES,
+
       difficulties: DIFFICULTIES,
     });
 
@@ -276,19 +371,52 @@ router.get("/stats", async (req, res) => {
 });
 
 // ========================================
-// EXPORT ACTIVE MCQS
+// PART F — EXPORT ACTIVE MCQS
+// GET /api/admin/mcq/export
+// WITH AUDIT LOGGING
 // ========================================
 
 router.get("/export", async (req, res) => {
   try {
     const questions = await MCQQuestion
-      .find({ isActive: true })
+      .find({
+        isActive: true,
+      })
       .select(
         "-_id -__v -createdAt -updatedAt " +
         "-isActive -archivedAt -options._id"
       )
-      .sort({ questionId: 1 })
+      .sort({
+        questionId: 1,
+      })
       .lean();
+
+    // ====================================
+    // AUDIT LOG — EXPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "EXPORT",
+
+      module: "MCQ",
+
+      description:
+        `Administrator exported ${questions.length} MCQs`,
+
+      resourceType: "MCQQuestion",
+
+      resourceName: "MCQ Question Export",
+
+      metadata: {
+        operation: "EXPORT",
+
+        format: "JSON",
+
+        exportedCount: questions.length,
+
+        status: "active",
+      },
+    });
 
     return res.json({
       success: true,
@@ -302,6 +430,7 @@ router.get("/export", async (req, res) => {
 
 // ========================================
 // LIST MCQS
+// GET /api/admin/mcq
 // ========================================
 
 router.get("/", async (req, res) => {
@@ -324,19 +453,32 @@ router.get("/", async (req, res) => {
 
     const search = String(
       req.query.search || ""
-    ).trim().slice(0, 100);
+    )
+      .trim()
+      .slice(0, 100);
 
     const filter = {};
 
-    if (CATEGORIES.includes(req.query.category)) {
+    // Category filter
+
+    if (
+      CATEGORIES.includes(req.query.category)
+    ) {
       filter.category = req.query.category;
     }
 
+    // Difficulty filter
+
     if (
-      DIFFICULTIES.includes(req.query.difficulty)
+      DIFFICULTIES.includes(
+        req.query.difficulty
+      )
     ) {
-      filter.difficulty = req.query.difficulty;
+      filter.difficulty =
+        req.query.difficulty;
     }
+
+    // Status filter
 
     if (req.query.status === "active") {
       filter.isActive = true;
@@ -345,6 +487,8 @@ router.get("/", async (req, res) => {
     if (req.query.status === "archived") {
       filter.isActive = false;
     }
+
+    // Search functionality
 
     if (search) {
       const escaped = search.replace(
@@ -367,27 +511,36 @@ router.get("/", async (req, res) => {
       }
     }
 
-    const [questions, total] = await Promise.all([
-      MCQQuestion.find(filter)
-        .sort({ questionId: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .select(
-          "questionId question category topic " +
-          "difficulty isActive createdAt"
-        )
-        .lean(),
+    // Retrieve questions and total count
 
-      MCQQuestion.countDocuments(filter),
-    ]);
+    const [questions, total] =
+      await Promise.all([
+
+        MCQQuestion.find(filter)
+          .sort({
+            questionId: 1,
+          })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .select(
+            "questionId question category topic " +
+            "difficulty isActive createdAt"
+          )
+          .lean(),
+
+        MCQQuestion.countDocuments(filter),
+      ]);
 
     return res.json({
       success: true,
+
       questions,
 
       pagination: {
         currentPage: page,
+
         totalPages: Math.ceil(total / limit),
+
         totalQuestions: total,
       },
     });
@@ -399,6 +552,7 @@ router.get("/", async (req, res) => {
 
 // ========================================
 // GET INDIVIDUAL MCQ
+// GET /api/admin/mcq/:id
 // ========================================
 
 router.get("/:id", async (req, res) => {
@@ -424,18 +578,45 @@ router.get("/:id", async (req, res) => {
 });
 
 // ========================================
-// CREATE MCQ
+// PART A — CREATE MCQ
+// POST /api/admin/mcq
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/", async (req, res) => {
   try {
     const data = normalizeMCQ(req.body);
 
-    const question = await MCQQuestion.create(data);
+    const question =
+      await MCQQuestion.create(data);
+
+    // ====================================
+    // AUDIT LOG — CREATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "CREATE",
+
+      module: "MCQ",
+
+      description:
+        "Administrator created an MCQ",
+
+      resourceId: question._id,
+
+      resourceType: "MCQQuestion",
+
+      resourceName:
+        `MCQ #${question.questionId}`,
+
+      after: mcqSnapshot(question),
+    });
 
     return res.status(201).json({
       success: true,
+
       message: "MCQ created successfully",
+
       question,
     });
 
@@ -445,7 +626,9 @@ router.post("/", async (req, res) => {
 });
 
 // ========================================
-// BULK IMPORT
+// PART E — BULK IMPORT MCQS
+// POST /api/admin/mcq/bulk-import
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/bulk-import", async (req, res) => {
@@ -471,36 +654,79 @@ router.post("/bulk-import", async (req, res) => {
       (question) => question.questionId
     );
 
+    // Prevent duplicate IDs in import file
+
     if (new Set(ids).size !== ids.length) {
-      fail(400, "Duplicate question IDs in file");
+      fail(
+        400,
+        "Duplicate question IDs in file"
+      );
     }
 
+    // Check existing database records
+
     const existing = await MCQQuestion.find({
-      questionId: { $in: ids },
+      questionId: {
+        $in: ids,
+      },
     }).select("questionId");
 
     if (existing.length) {
       fail(
         409,
+
         "Question IDs already exist: " +
-        existing
-          .map((item) => item.questionId)
-          .join(", ")
+          existing
+            .map((item) => item.questionId)
+            .join(", ")
       );
     }
 
+    // MongoDB transaction prevents
+    // partial bulk imports
+
     await MCQQuestion.db.transaction(
       async (session) => {
-        await MCQQuestion.insertMany(records, {
-          session,
-          ordered: true,
-        });
+        await MCQQuestion.insertMany(
+          records,
+          {
+            session,
+            ordered: true,
+          }
+        );
       }
     );
 
+    // ====================================
+    // AUDIT LOG — BULK IMPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "BULK_IMPORT",
+
+      module: "MCQ",
+
+      description:
+        `Administrator imported ${records.length} MCQs`,
+
+      resourceType: "MCQQuestion",
+
+      resourceName: "MCQ Bulk Import",
+
+      metadata: {
+        operation: "BULK_IMPORT",
+
+        importedCount: records.length,
+
+        questionIds: ids,
+      },
+    });
+
     return res.status(201).json({
       success: true,
+
       message: "MCQs imported successfully",
+
       importedCount: records.length,
     });
 
@@ -510,19 +736,59 @@ router.post("/bulk-import", async (req, res) => {
 });
 
 // ========================================
-// UPDATE MCQ
+// PART B — UPDATE MCQ
+// PUT /api/admin/mcq/:id
+// WITH AUDIT LOGGING
 // ========================================
 
 router.put("/:id", async (req, res) => {
   try {
     validateId(req.params.id);
 
-    const data = normalizeMCQ(req.body, false);
+    // Preserve existing question ID
+
+    const data = normalizeMCQ(
+      req.body,
+      false
+    );
+
+    // Retrieve original question
+
+    const existingQuestion =
+      await MCQQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "MCQ not found");
+    }
+
+    // Capture original snapshot
+
+    const beforeAudit =
+      mcqSnapshot(existingQuestion);
+
+    // Capture correct answer for comparison
+    // Do not store this value in audit logs
+
+    const previousCorrectIndex =
+      existingQuestion.correctAnswerIndex;
+
+    const previousCorrectText =
+      existingQuestion.options?.[
+        previousCorrectIndex
+      ]?.text;
+
+    // Update MCQ
 
     const question =
       await MCQQuestion.findByIdAndUpdate(
         req.params.id,
-        { $set: data },
+
+        {
+          $set: data,
+        },
+
         {
           new: true,
           runValidators: true,
@@ -533,9 +799,82 @@ router.put("/:id", async (req, res) => {
       fail(404, "MCQ not found");
     }
 
+    // Capture updated snapshot
+
+    const afterAudit =
+      mcqSnapshot(question);
+
+    // Detect correct answer changes
+    // without storing actual answers
+
+    const updatedCorrectText =
+      question.options?.[
+        question.correctAnswerIndex
+      ]?.text;
+
+    const correctAnswerChanged =
+      previousCorrectIndex !==
+        question.correctAnswerIndex ||
+      previousCorrectText !==
+        updatedCorrectText;
+
+    // ====================================
+    // AUDIT LOG — UPDATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "UPDATE",
+
+      module: "MCQ",
+
+      description:
+        "Administrator updated an MCQ",
+
+      resourceId: question._id,
+
+      resourceType: "MCQQuestion",
+
+      resourceName:
+        `MCQ #${question.questionId}`,
+
+      before: beforeAudit,
+
+      after: afterAudit,
+
+      metadata: {
+        questionChanged:
+          beforeAudit.questionHash !==
+          afterAudit.questionHash,
+
+        optionsChanged:
+          beforeAudit.optionsHash !==
+          afterAudit.optionsHash,
+
+        explanationChanged:
+          beforeAudit.explanationHash !==
+          afterAudit.explanationHash,
+
+        correctAnswerChanged,
+
+        categoryChanged:
+          beforeAudit.category !==
+          afterAudit.category,
+
+        difficultyChanged:
+          beforeAudit.difficulty !==
+          afterAudit.difficulty,
+
+        topicChanged:
+          beforeAudit.topic !==
+          afterAudit.topic,
+      },
+    });
+
     return res.json({
       success: true,
+
       message: "MCQ updated successfully",
+
       question,
     });
 
@@ -545,31 +884,81 @@ router.put("/:id", async (req, res) => {
 });
 
 // ========================================
-// ARCHIVE MCQ
+// PART C — ARCHIVE MCQ
+// DELETE /api/admin/mcq/:id
+// WITH AUDIT LOGGING
 // ========================================
 
 router.delete("/:id", async (req, res) => {
   try {
     validateId(req.params.id);
 
+    // Retrieve original question
+
+    const existingQuestion =
+      await MCQQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "MCQ not found");
+    }
+
+    // Capture original snapshot
+
+    const beforeAudit =
+      mcqSnapshot(existingQuestion);
+
+    // Archive question
+
     const question =
       await MCQQuestion.findByIdAndUpdate(
         req.params.id,
+
         {
           $set: {
             isActive: false,
+
             archivedAt: new Date(),
           },
         },
-        { new: true }
+
+        {
+          new: true,
+        }
       );
 
     if (!question) {
       fail(404, "MCQ not found");
     }
 
+    // ====================================
+    // AUDIT LOG — ARCHIVE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "ARCHIVE",
+
+      module: "MCQ",
+
+      description:
+        "Administrator archived an MCQ",
+
+      resourceId: question._id,
+
+      resourceType: "MCQQuestion",
+
+      resourceName:
+        `MCQ #${question.questionId}`,
+
+      before: beforeAudit,
+
+      after: mcqSnapshot(question),
+    });
+
     return res.json({
       success: true,
+
       message: "MCQ archived successfully",
     });
 
@@ -579,31 +968,81 @@ router.delete("/:id", async (req, res) => {
 });
 
 // ========================================
-// RESTORE MCQ
+// PART D — RESTORE MCQ
+// PATCH /api/admin/mcq/:id/restore
+// WITH AUDIT LOGGING
 // ========================================
 
 router.patch("/:id/restore", async (req, res) => {
   try {
     validateId(req.params.id);
 
+    // Retrieve original question
+
+    const existingQuestion =
+      await MCQQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "MCQ not found");
+    }
+
+    // Capture original snapshot
+
+    const beforeAudit =
+      mcqSnapshot(existingQuestion);
+
+    // Restore question
+
     const question =
       await MCQQuestion.findByIdAndUpdate(
         req.params.id,
+
         {
           $set: {
             isActive: true,
+
             archivedAt: null,
           },
         },
-        { new: true }
+
+        {
+          new: true,
+        }
       );
 
     if (!question) {
       fail(404, "MCQ not found");
     }
 
+    // ====================================
+    // AUDIT LOG — RESTORE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "RESTORE",
+
+      module: "MCQ",
+
+      description:
+        "Administrator restored an MCQ",
+
+      resourceId: question._id,
+
+      resourceType: "MCQQuestion",
+
+      resourceName:
+        `MCQ #${question.questionId}`,
+
+      before: beforeAudit,
+
+      after: mcqSnapshot(question),
+    });
+
     return res.json({
       success: true,
+
       message: "MCQ restored successfully",
     });
 
@@ -611,5 +1050,9 @@ router.patch("/:id/restore", async (req, res) => {
     return handleError(res, error);
   }
 });
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
 
 module.exports = router;

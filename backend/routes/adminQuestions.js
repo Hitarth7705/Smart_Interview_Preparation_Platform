@@ -12,6 +12,13 @@ const authMiddleware = require(
 const authorizeRoles = require(
   "../middleware/authorizeRoles"
 );
+const {
+  setAuditContext,
+} = require("../middleware/auditMiddleware");
+
+const {
+  interviewSnapshot,
+} = require("../utils/auditSnapshots");
 
 const router = express.Router();
 
@@ -421,7 +428,21 @@ router.post("/", async (req, res) => {
 
     const question =
       await InterviewQuestion.create(data);
+    setAuditContext(req, {
+  action: "CREATE",
+  module: "INTERVIEW",
 
+  description:
+    "Administrator created an interview question",
+
+  resourceId: question._id,
+  resourceType: "InterviewQuestion",
+
+  resourceName:
+    `Question #${question.questionNumber}`,
+
+  after: interviewSnapshot(question),
+});
     return res.status(201).json({
       success: true,
       message: "Question created successfully",
@@ -432,7 +453,6 @@ router.post("/", async (req, res) => {
     return handleError(res, error);
   }
 });
-
 // ========================================
 // BULK IMPORT QUESTIONS
 // ========================================
@@ -499,6 +519,25 @@ router.post("/bulk-import", async (req, res) => {
       }
     );
 
+    // Record audit context after transaction
+    setAuditContext(req, {
+      action: "BULK_IMPORT",
+      module: "INTERVIEW",
+
+      description:
+        `Administrator imported ${validQuestions.length} interview questions`,
+
+      resourceType: "InterviewQuestion",
+
+      metadata: {
+        operation: "BULK_IMPORT",
+
+        importedCount: validQuestions.length,
+
+        questionNumbers: numbers,
+      },
+    });
+
     return res.status(201).json({
       success: true,
       message: "Questions imported successfully",
@@ -509,7 +548,6 @@ router.post("/bulk-import", async (req, res) => {
     return handleError(res, error);
   }
 });
-
 // ========================================
 // UPDATE QUESTION
 // ========================================
@@ -523,6 +561,21 @@ router.put("/:id", async (req, res) => {
       false
     );
 
+    // Retrieve original question
+    const existingQuestion =
+      await InterviewQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      throw httpError(404, "Question not found");
+    }
+
+    // Capture original values
+    const beforeAudit =
+      interviewSnapshot(existingQuestion);
+
+    // Update question
     const question =
       await InterviewQuestion.findByIdAndUpdate(
         req.params.id,
@@ -537,6 +590,24 @@ router.put("/:id", async (req, res) => {
       throw httpError(404, "Question not found");
     }
 
+    // Record audit context
+    setAuditContext(req, {
+      action: "UPDATE",
+      module: "INTERVIEW",
+
+      description:
+        "Administrator updated an interview question",
+
+      resourceId: question._id,
+      resourceType: "InterviewQuestion",
+
+      resourceName:
+        `Question #${question.questionNumber}`,
+
+      before: beforeAudit,
+      after: interviewSnapshot(question),
+    });
+
     return res.json({
       success: true,
       message: "Question updated successfully",
@@ -547,7 +618,6 @@ router.put("/:id", async (req, res) => {
     return handleError(res, error);
   }
 });
-
 // ========================================
 // ARCHIVE QUESTION
 // ========================================
@@ -556,6 +626,21 @@ router.delete("/:id", async (req, res) => {
   try {
     validateId(req.params.id);
 
+    // Retrieve original question
+    const existingQuestion =
+      await InterviewQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      throw httpError(404, "Question not found");
+    }
+
+    // Capture original values
+    const beforeAudit =
+      interviewSnapshot(existingQuestion);
+
+    // Archive question
     const question =
       await InterviewQuestion.findByIdAndUpdate(
         req.params.id,
@@ -572,6 +657,24 @@ router.delete("/:id", async (req, res) => {
       throw httpError(404, "Question not found");
     }
 
+    // Record audit context
+    setAuditContext(req, {
+      action: "ARCHIVE",
+      module: "INTERVIEW",
+
+      description:
+        "Administrator archived an interview question",
+
+      resourceId: question._id,
+      resourceType: "InterviewQuestion",
+
+      resourceName:
+        `Question #${question.questionNumber}`,
+
+      before: beforeAudit,
+      after: interviewSnapshot(question),
+    });
+
     return res.json({
       success: true,
       message: "Question archived successfully",
@@ -581,7 +684,6 @@ router.delete("/:id", async (req, res) => {
     return handleError(res, error);
   }
 });
-
 // ========================================
 // RESTORE QUESTION
 // ========================================
@@ -590,6 +692,21 @@ router.patch("/:id/restore", async (req, res) => {
   try {
     validateId(req.params.id);
 
+    // Retrieve original question
+    const existingQuestion =
+      await InterviewQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      throw httpError(404, "Question not found");
+    }
+
+    // Capture original values
+    const beforeAudit =
+      interviewSnapshot(existingQuestion);
+
+    // Restore question
     const question =
       await InterviewQuestion.findByIdAndUpdate(
         req.params.id,
@@ -605,6 +722,24 @@ router.patch("/:id/restore", async (req, res) => {
     if (!question) {
       throw httpError(404, "Question not found");
     }
+
+    // Record audit context
+    setAuditContext(req, {
+      action: "RESTORE",
+      module: "INTERVIEW",
+
+      description:
+        "Administrator restored an interview question",
+
+      resourceId: question._id,
+      resourceType: "InterviewQuestion",
+
+      resourceName:
+        `Question #${question.questionNumber}`,
+
+      before: beforeAudit,
+      after: interviewSnapshot(question),
+    });
 
     return res.json({
       success: true,

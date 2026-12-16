@@ -687,3 +687,276 @@ export async function exportAnalyticsReport({
     1000
   );
 }
+// ========================================
+// STEP 18.7 — AUDIT LOG MANAGEMENT
+// ========================================
+
+// ========================================
+// AUDIT QUERY PARAMETER BUILDER
+// ========================================
+
+function buildAuditQuery(filters = {}) {
+  const params = new URLSearchParams();
+
+  const allowedFields = [
+    "page",
+    "limit",
+    "search",
+    "module",
+    "action",
+    "status",
+    "severity",
+    "actorId",
+    "actorRole",
+    "from",
+    "to",
+    "sortBy",
+    "sortOrder",
+  ];
+
+  allowedFields.forEach((field) => {
+    const value = filters[field];
+
+    if (
+      value !== undefined &&
+      value !== null &&
+      String(value).trim() !== "" &&
+      value !== "all"
+    ) {
+      params.set(
+        field,
+        String(value).trim()
+      );
+    }
+  });
+
+  const query = params.toString();
+
+  return query ? `?${query}` : "";
+}
+
+// ========================================
+// 1. GET AUDIT DASHBOARD STATISTICS
+// ========================================
+
+export const getAuditStats = () => {
+  return adminRequest(
+    "/audit-logs/stats"
+  );
+};
+
+// ========================================
+// 2. GET AUDIT FILTER METADATA
+// ========================================
+
+export const getAuditMetadata = () => {
+  return adminRequest(
+    "/audit-logs/metadata"
+  );
+};
+
+// ========================================
+// 3. GET ALL AUDIT LOGS
+// ========================================
+
+export const getAuditLogs = ({
+  page = 1,
+  limit = 10,
+  search = "",
+  module = "all",
+  action = "all",
+  status = "all",
+  severity = "all",
+  actorId = "all",
+  actorRole = "all",
+  from = "",
+  to = "",
+  sortBy = "createdAt",
+  sortOrder = "desc",
+} = {}) => {
+
+  const query = buildAuditQuery({
+    page,
+    limit,
+    search,
+    module,
+    action,
+    status,
+    severity,
+    actorId,
+    actorRole,
+    from,
+    to,
+    sortBy,
+    sortOrder,
+  });
+
+  return adminRequest(
+    `/audit-logs${query}`
+  );
+};
+
+// ========================================
+// 4. GET INDIVIDUAL AUDIT LOG DETAILS
+// ========================================
+
+export const getAuditLogDetails = (id) => {
+  if (
+    typeof id !== "string" ||
+    !/^[a-fA-F0-9]{24}$/.test(id)
+  ) {
+    throw new Error(
+      "Invalid audit log ID"
+    );
+  }
+
+  return adminRequest(
+    `/audit-logs/${id}`
+  );
+};
+
+// ========================================
+// 5. EXPORT AUDIT LOGS AS CSV
+// ========================================
+
+export const exportAuditLogs = async (
+  filters = {}
+) => {
+
+  // ======================================
+  // RETRIEVE AUTHENTICATION TOKEN
+  // ======================================
+
+  const token =
+    localStorage.getItem("token");
+
+  if (!token) {
+    throw new Error(
+      "Authentication required. Please login again."
+    );
+  }
+
+  // ======================================
+  // BUILD EXPORT FILTERS
+  // ======================================
+
+  const query = buildAuditQuery({
+    search: filters.search,
+
+    module: filters.module,
+
+    action: filters.action,
+
+    status: filters.status,
+
+    severity: filters.severity,
+
+    actorId: filters.actorId,
+
+    actorRole: filters.actorRole,
+
+    from: filters.from,
+
+    to: filters.to,
+  });
+
+  // ======================================
+  // SEND EXPORT REQUEST
+  // ======================================
+
+  const response = await fetch(
+    `${API_BASE}/api/admin/audit-logs/export${query}`,
+
+    {
+      method: "GET",
+
+      headers: {
+        Authorization: `Bearer ${token}`,
+
+        Accept: "text/csv",
+      },
+
+      cache: "no-store",
+    }
+  );
+
+  // ======================================
+  // HANDLE API ERRORS
+  // ======================================
+
+  if (!response.ok) {
+    const data = await response
+      .json()
+      .catch(() => ({}));
+
+    throw new Error(
+      data.message ||
+      `Unable to export audit logs (${response.status})`
+    );
+  }
+
+  // ======================================
+  // VALIDATE RESPONSE TYPE
+  // ======================================
+
+  const contentType =
+    response.headers.get(
+      "Content-Type"
+    ) || "";
+
+  if (!contentType.includes("text/csv")) {
+    throw new Error(
+      "Invalid audit report response"
+    );
+  }
+
+  // ======================================
+  // CREATE CSV BLOB
+  // ======================================
+
+  const blob = await response.blob();
+
+  // ======================================
+  // GENERATE FILE NAME
+  // ======================================
+
+  const date = new Date()
+    .toISOString()
+    .slice(0, 10);
+
+  const fileName =
+    `audit-logs-${date}.csv`;
+
+  // ======================================
+  // DOWNLOAD CSV FILE
+  // ======================================
+
+  const url =
+    window.URL.createObjectURL(blob);
+
+  const link =
+    document.createElement("a");
+
+  try {
+    link.href = url;
+
+    link.download = fileName;
+
+    document.body.appendChild(link);
+
+    link.click();
+
+  } finally {
+    link.remove();
+
+    window.setTimeout(() => {
+      window.URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  return {
+    success: true,
+
+    fileName,
+  };
+};

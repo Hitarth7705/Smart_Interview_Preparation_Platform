@@ -1,11 +1,17 @@
 const express = require("express");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 
 const CodingQuestion = require("../models/CodingQuestion");
 const CodingSubmission = require("../models/CodingSubmission");
 
 const authMiddleware = require("../middleware/authMiddleware");
 const authorizeRoles = require("../middleware/authorizeRoles");
+
+// Audit middleware
+const {
+  setAuditContext,
+} = require("../middleware/auditMiddleware");
 
 const router = express.Router();
 
@@ -17,6 +23,82 @@ router.use(authMiddleware);
 router.use(authorizeRoles("admin"));
 
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
+
+// ========================================
+// AUDIT SNAPSHOT HELPERS
+// ========================================
+
+function fingerprint(value) {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(value ?? null))
+    .digest("hex");
+}
+
+function codingSnapshot(question) {
+  if (!question) {
+    return null;
+  }
+
+  const testCases = (question.testCases || []).map(
+    (test) => ({
+      input: test.input ?? "",
+      expectedOutput: test.expectedOutput ?? "",
+      isHidden: test.isHidden ?? true,
+    })
+  );
+
+  const examples = (question.examples || []).map(
+    (example) => ({
+      input: example.input ?? "",
+      output: example.output ?? "",
+      explanation: example.explanation ?? "",
+    })
+  );
+
+  return {
+    questionNumber: question.questionNumber,
+    title: question.title,
+    topic: question.topic,
+    difficulty: question.difficulty,
+
+    timeLimit: question.timeLimit,
+    memoryLimit: question.memoryLimit,
+
+    isActive: question.isActive !== false,
+
+    constraintCount:
+      question.constraints?.length || 0,
+
+    exampleCount: examples.length,
+
+    testCaseCount: testCases.length,
+
+    hiddenTestCaseCount: testCases.filter(
+      (test) => test.isHidden
+    ).length,
+
+    visibleTestCaseCount: testCases.filter(
+      (test) => !test.isHidden
+    ).length,
+
+    descriptionHash: fingerprint(
+      question.description
+    ),
+
+    constraintsHash: fingerprint(
+      question.constraints || []
+    ),
+
+    examplesHash: fingerprint(examples),
+
+    testCasesHash: fingerprint(testCases),
+
+    hiddenTestCasesHash: fingerprint(
+      testCases.filter((test) => test.isHidden)
+    ),
+  };
+}
 
 // ========================================
 // ERROR HANDLING
@@ -106,7 +188,10 @@ function validateOptionalText(
 // NORMALIZE CODING QUESTION
 // ========================================
 
-function normalizeQuestion(body, includeNumber = true) {
+function normalizeQuestion(
+  body,
+  includeNumber = true
+) {
   if (
     !body ||
     typeof body !== "object" ||
@@ -197,7 +282,10 @@ function normalizeQuestion(body, includeNumber = true) {
         !example ||
         typeof example !== "object"
       ) {
-        fail(400, `Invalid example ${index + 1}`);
+        fail(
+          400,
+          `Invalid example ${index + 1}`
+        );
       }
 
       return {
@@ -234,8 +322,14 @@ function normalizeQuestion(body, includeNumber = true) {
 
   data.testCases = body.testCases.map(
     (test, index) => {
-      if (!test || typeof test !== "object") {
-        fail(400, `Invalid test case ${index + 1}`);
+      if (
+        !test ||
+        typeof test !== "object"
+      ) {
+        fail(
+          400,
+          `Invalid test case ${index + 1}`
+        );
       }
 
       if (
@@ -403,9 +497,8 @@ router.get("/stats", async (req, res) => {
           )
         : 0;
 
-    const topics = await CodingQuestion.distinct(
-      "topic"
-    );
+    const topics =
+      await CodingQuestion.distinct("topic");
 
     return res.json({
       success: true,
@@ -438,8 +531,9 @@ router.get("/stats", async (req, res) => {
 });
 
 // ========================================
-// EXPORT CODING QUESTIONS
+// PART F — EXPORT CODING QUESTIONS
 // GET /api/admin/coding/export
+// WITH AUDIT LOGGING
 // ========================================
 
 router.get("/export", async (req, res) => {
@@ -457,6 +551,29 @@ router.get("/export", async (req, res) => {
         questionNumber: 1,
       })
       .lean();
+
+    // ====================================
+    // AUDIT LOG — EXPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "EXPORT",
+      module: "CODING",
+
+      description:
+        `Administrator exported ${questions.length} coding questions`,
+
+      resourceType: "CodingQuestion",
+
+      resourceName: "Coding Question Export",
+
+      metadata: {
+        operation: "EXPORT",
+        format: "JSON",
+        exportedCount: questions.length,
+        status: "active",
+      },
+    });
 
     return res.json({
       success: true,
@@ -557,43 +674,46 @@ router.get("/", async (req, res) => {
       }
     }
 
-    const [records, total] = await Promise.all([
+    const [records, total] =
+      await Promise.all([
 
-      CodingQuestion.find(filter)
-        .sort({
-          questionNumber: 1,
-        })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean(),
+        CodingQuestion.find(filter)
+          .sort({
+            questionNumber: 1,
+          })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean(),
 
-      CodingQuestion.countDocuments(filter),
-    ]);
+        CodingQuestion.countDocuments(filter),
+      ]);
 
-    const questions = records.map((question) => ({
-      _id: question._id,
-      questionNumber: question.questionNumber,
-      title: question.title,
-      description: question.description,
-      topic: question.topic,
-      difficulty: question.difficulty,
-      timeLimit: question.timeLimit,
-      memoryLimit: question.memoryLimit,
-      isActive: question.isActive,
-      createdAt: question.createdAt,
-      updatedAt: question.updatedAt,
+    const questions = records.map(
+      (question) => ({
+        _id: question._id,
+        questionNumber: question.questionNumber,
+        title: question.title,
+        description: question.description,
+        topic: question.topic,
+        difficulty: question.difficulty,
+        timeLimit: question.timeLimit,
+        memoryLimit: question.memoryLimit,
+        isActive: question.isActive,
+        createdAt: question.createdAt,
+        updatedAt: question.updatedAt,
 
-      testCaseCount:
-        question.testCases?.length || 0,
+        testCaseCount:
+          question.testCases?.length || 0,
 
-      hiddenTestCaseCount:
-        question.testCases?.filter(
-          (test) => test.isHidden
-        ).length || 0,
+        hiddenTestCaseCount:
+          question.testCases?.filter(
+            (test) => test.isHidden
+          ).length || 0,
 
-      exampleCount:
-        question.examples?.length || 0,
-    }));
+        exampleCount:
+          question.examples?.length || 0,
+      })
+    );
 
     return res.json({
       success: true,
@@ -676,17 +796,39 @@ router.get("/:id", async (req, res) => {
 });
 
 // ========================================
-// CREATE CODING QUESTION
+// PART A — CREATE CODING QUESTION
 // POST /api/admin/coding
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/", async (req, res) => {
   try {
     const data = normalizeQuestion(req.body);
 
-    const question = await CodingQuestion.create({
-      ...data,
-      isActive: true,
+    const question =
+      await CodingQuestion.create({
+        ...data,
+        isActive: true,
+      });
+
+    // ====================================
+    // AUDIT LOG — CREATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "CREATE",
+      module: "CODING",
+
+      description:
+        "Administrator created a coding question",
+
+      resourceId: question._id,
+      resourceType: "CodingQuestion",
+
+      resourceName:
+        `Coding #${question.questionNumber} - ${question.title}`,
+
+      after: codingSnapshot(question),
     });
 
     return res.status(201).json({
@@ -701,8 +843,9 @@ router.post("/", async (req, res) => {
 });
 
 // ========================================
-// BULK IMPORT CODING QUESTIONS
+// PART E — BULK IMPORT CODING QUESTIONS
 // POST /api/admin/coding/bulk-import
+// WITH AUDIT LOGGING
 // ========================================
 
 router.post("/bulk-import", async (req, res) => {
@@ -763,12 +906,39 @@ router.post("/bulk-import", async (req, res) => {
 
     await CodingQuestion.db.transaction(
       async (session) => {
-        await CodingQuestion.insertMany(records, {
-          session,
-          ordered: true,
-        });
+        await CodingQuestion.insertMany(
+          records,
+          {
+            session,
+            ordered: true,
+          }
+        );
       }
     );
+
+    // ====================================
+    // AUDIT LOG — BULK IMPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "BULK_IMPORT",
+      module: "CODING",
+
+      description:
+        `Administrator imported ${records.length} coding questions`,
+
+      resourceType: "CodingQuestion",
+
+      resourceName: "Coding Question Bulk Import",
+
+      metadata: {
+        operation: "BULK_IMPORT",
+
+        importedCount: records.length,
+
+        questionNumbers: numbers,
+      },
+    });
 
     return res.status(201).json({
       success: true,
@@ -782,8 +952,9 @@ router.post("/bulk-import", async (req, res) => {
 });
 
 // ========================================
-// UPDATE CODING QUESTION
+// PART B — UPDATE CODING QUESTION
 // PUT /api/admin/coding/:id
+// WITH AUDIT LOGGING
 // ========================================
 
 router.put("/:id", async (req, res) => {
@@ -796,6 +967,24 @@ router.put("/:id", async (req, res) => {
       req.body,
       false
     );
+
+    // Retrieve original coding question
+
+    const existingQuestion =
+      await CodingQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "Coding question not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      codingSnapshot(existingQuestion);
+
+    // Update coding question
 
     const question =
       await CodingQuestion.findByIdAndUpdate(
@@ -815,6 +1004,27 @@ router.put("/:id", async (req, res) => {
       fail(404, "Coding question not found");
     }
 
+    // ====================================
+    // AUDIT LOG — UPDATE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "UPDATE",
+      module: "CODING",
+
+      description:
+        "Administrator updated a coding question",
+
+      resourceId: question._id,
+      resourceType: "CodingQuestion",
+
+      resourceName:
+        `Coding #${question.questionNumber} - ${question.title}`,
+
+      before: beforeAudit,
+      after: codingSnapshot(question),
+    });
+
     return res.json({
       success: true,
       message: "Coding question updated successfully",
@@ -827,13 +1037,32 @@ router.put("/:id", async (req, res) => {
 });
 
 // ========================================
-// ARCHIVE CODING QUESTION
+// PART C — ARCHIVE CODING QUESTION
 // DELETE /api/admin/coding/:id
+// WITH AUDIT LOGGING
 // ========================================
 
 router.delete("/:id", async (req, res) => {
   try {
     validateId(req.params.id);
+
+    // Retrieve original coding question
+
+    const existingQuestion =
+      await CodingQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "Coding question not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      codingSnapshot(existingQuestion);
+
+    // Archive coding question
 
     const question =
       await CodingQuestion.findByIdAndUpdate(
@@ -854,6 +1083,27 @@ router.delete("/:id", async (req, res) => {
       fail(404, "Coding question not found");
     }
 
+    // ====================================
+    // AUDIT LOG — ARCHIVE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "ARCHIVE",
+      module: "CODING",
+
+      description:
+        "Administrator archived a coding question",
+
+      resourceId: question._id,
+      resourceType: "CodingQuestion",
+
+      resourceName:
+        `Coding #${question.questionNumber} - ${question.title}`,
+
+      before: beforeAudit,
+      after: codingSnapshot(question),
+    });
+
     return res.json({
       success: true,
       message: "Coding question archived successfully",
@@ -866,13 +1116,32 @@ router.delete("/:id", async (req, res) => {
 });
 
 // ========================================
-// RESTORE CODING QUESTION
+// PART D — RESTORE CODING QUESTION
 // PATCH /api/admin/coding/:id/restore
+// WITH AUDIT LOGGING
 // ========================================
 
 router.patch("/:id/restore", async (req, res) => {
   try {
     validateId(req.params.id);
+
+    // Retrieve original coding question
+
+    const existingQuestion =
+      await CodingQuestion.findById(
+        req.params.id
+      );
+
+    if (!existingQuestion) {
+      fail(404, "Coding question not found");
+    }
+
+    // Capture original values
+
+    const beforeAudit =
+      codingSnapshot(existingQuestion);
+
+    // Restore coding question
 
     const question =
       await CodingQuestion.findByIdAndUpdate(
@@ -893,6 +1162,27 @@ router.patch("/:id/restore", async (req, res) => {
       fail(404, "Coding question not found");
     }
 
+    // ====================================
+    // AUDIT LOG — RESTORE
+    // ====================================
+
+    setAuditContext(req, {
+      action: "RESTORE",
+      module: "CODING",
+
+      description:
+        "Administrator restored a coding question",
+
+      resourceId: question._id,
+      resourceType: "CodingQuestion",
+
+      resourceName:
+        `Coding #${question.questionNumber} - ${question.title}`,
+
+      before: beforeAudit,
+      after: codingSnapshot(question),
+    });
+
     return res.json({
       success: true,
       message: "Coding question restored successfully",
@@ -903,5 +1193,9 @@ router.patch("/:id/restore", async (req, res) => {
     return handleError(res, error);
   }
 });
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
 
 module.exports = router;

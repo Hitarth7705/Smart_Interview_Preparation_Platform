@@ -13,6 +13,11 @@ const authorizeRoles = require(
   "../middleware/authorizeRoles"
 );
 
+// Audit middleware
+const {
+  setAuditContext,
+} = require("../middleware/auditMiddleware");
+
 const router = express.Router();
 
 // ========================================
@@ -55,6 +60,108 @@ const REVIEW_STATUSES = [
 ];
 
 // ========================================
+// AUDIT SNAPSHOT HELPERS
+// ========================================
+
+function quizReviewSnapshot(quiz) {
+  if (!quiz) {
+    return null;
+  }
+
+  const review = quiz.review || {};
+  const proctoring = quiz.proctoring || {};
+
+  return {
+    sessionId: String(quiz._id),
+
+    studentId: quiz.userId
+      ? String(quiz.userId._id || quiz.userId)
+      : null,
+
+    title: quiz.title,
+
+    category: quiz.category,
+
+    difficulty: quiz.difficulty,
+
+    quizStatus: quiz.status,
+
+    percentage: quiz.percentage ?? 0,
+
+    accuracy: quiz.accuracy ?? 0,
+
+    totalViolations:
+      proctoring.totalViolations ?? 0,
+
+    fullscreenExits:
+      proctoring.fullscreenExits ?? 0,
+
+    tabSwitches:
+      proctoring.tabSwitches ?? 0,
+
+    flaggedForReview:
+      proctoring.flaggedForReview ?? false,
+
+    reviewStatus:
+      review.status || "not_required",
+
+    reviewedBy: review.reviewedBy
+      ? String(
+          review.reviewedBy._id ||
+          review.reviewedBy
+        )
+      : null,
+
+    reviewedAt:
+      review.reviewedAt
+        ? new Date(
+            review.reviewedAt
+          ).toISOString()
+        : null,
+
+    hasReviewNotes:
+      Boolean(review.notes?.trim()),
+
+    reviewNotesLength:
+      review.notes?.length || 0,
+  };
+}
+
+// ========================================
+// EXPORT AUDIT FILTER HELPER
+// ========================================
+
+function exportFilterSnapshot(query) {
+  return {
+    status: query.status || "all",
+
+    category: query.category || "all",
+
+    difficulty: query.difficulty || "all",
+
+    flagged: query.flagged || "all",
+
+    reviewStatus:
+      query.reviewStatus || "all",
+
+    from: query.from
+      ? new Date(query.from).toISOString()
+      : null,
+
+    to: query.to
+      ? new Date(query.to).toISOString()
+      : null,
+
+    // Avoid storing student names or email
+    // addresses entered in search.
+
+    searchApplied:
+      typeof query.search === "string" &&
+      Boolean(query.search.trim()),
+  };
+}
+
+// ========================================
 // HELPERS
 // ========================================
 
@@ -76,20 +183,31 @@ function badRequest(message) {
 }
 
 function handleError(res, error) {
-  console.error("Admin quiz error:", error.message);
+  console.error(
+    "Admin quiz error:",
+    error.message
+  );
 
   return res.status(error.status || 500).json({
     success: false,
+
     message: error.status
       ? error.message
       : "Unable to process assessment request.",
   });
 }
 
-function positiveInteger(value, fallback, max) {
+function positiveInteger(
+  value,
+  fallback,
+  max
+) {
   const number = Number(value);
 
-  if (!Number.isSafeInteger(number) || number < 1) {
+  if (
+    !Number.isSafeInteger(number) ||
+    number < 1
+  ) {
     return fallback;
   }
 
@@ -114,6 +232,8 @@ async function buildFilter(query) {
 
   const filter = {};
 
+  // Status filter
+
   if (status !== "all") {
     if (!STATUSES.includes(status)) {
       badRequest("Invalid quiz status.");
@@ -121,6 +241,8 @@ async function buildFilter(query) {
 
     filter.status = status;
   }
+
+  // Category filter
 
   if (category !== "all") {
     if (
@@ -133,6 +255,8 @@ async function buildFilter(query) {
     filter.category = category;
   }
 
+  // Difficulty filter
+
   if (difficulty !== "all") {
     if (!DIFFICULTIES.includes(difficulty)) {
       badRequest("Invalid difficulty.");
@@ -141,7 +265,11 @@ async function buildFilter(query) {
     filter.difficulty = difficulty;
   }
 
-  if (!["all", "true", "false"].includes(flagged)) {
+  // Flagged assessment filter
+
+  if (
+    !["all", "true", "false"].includes(flagged)
+  ) {
     badRequest("Invalid flagged filter.");
   }
 
@@ -150,8 +278,12 @@ async function buildFilter(query) {
       flagged === "true";
   }
 
+  // Review status filter
+
   if (reviewStatus !== "all") {
-    if (!REVIEW_STATUSES.includes(reviewStatus)) {
+    if (
+      !REVIEW_STATUSES.includes(reviewStatus)
+    ) {
       badRequest("Invalid review status.");
     }
 
@@ -166,7 +298,8 @@ async function buildFilter(query) {
     badRequest("Invalid search value.");
   }
 
-  const searchText = search.trim().slice(0, 100);
+  const searchText =
+    search.trim().slice(0, 100);
 
   if (searchText) {
     const regex = new RegExp(
@@ -185,6 +318,7 @@ async function buildFilter(query) {
 
     filter.$or = [
       { title: regex },
+
       {
         userId: {
           $in: matchingUsers.map(
@@ -280,7 +414,9 @@ router.get("/stats", async (req, res) => {
       }),
 
       QuizSession.countDocuments({
-        status: { $in: COMPLETED_STATUSES },
+        status: {
+          $in: COMPLETED_STATUSES,
+        },
       }),
 
       QuizSession.countDocuments({
@@ -301,7 +437,9 @@ router.get("/stats", async (req, res) => {
 
       ProctoringLog.countDocuments(),
 
+      // ====================================
       // PERFORMANCE SUMMARY
+      // ====================================
 
       QuizSession.aggregate([
         {
@@ -311,6 +449,7 @@ router.get("/stats", async (req, res) => {
             },
           },
         },
+
         {
           $group: {
             _id: null,
@@ -342,25 +481,35 @@ router.get("/stats", async (req, res) => {
         },
       ]),
 
+      // ====================================
       // STATUS DISTRIBUTION
+      // ====================================
 
       QuizSession.aggregate([
         {
           $group: {
             _id: "$status",
-            count: { $sum: 1 },
+
+            count: {
+              $sum: 1,
+            },
           },
         },
+
         {
           $project: {
             _id: 0,
+
             name: "$_id",
+
             count: 1,
           },
         },
       ]),
 
+      // ====================================
       // CATEGORY DISTRIBUTION
+      // ====================================
 
       QuizSession.aggregate([
         {
@@ -370,31 +519,45 @@ router.get("/stats", async (req, res) => {
             },
           },
         },
+
         {
           $group: {
             _id: "$category",
-            count: { $sum: 1 },
+
+            count: {
+              $sum: 1,
+            },
+
             averageScore: {
               $avg: "$percentage",
             },
           },
         },
+
         {
           $project: {
             _id: 0,
+
             name: "$_id",
+
             count: 1,
+
             averageScore: {
               $round: ["$averageScore", 2],
             },
           },
         },
+
         {
-          $sort: { count: -1 },
+          $sort: {
+            count: -1,
+          },
         },
       ]),
 
+      // ====================================
       // DIFFICULTY DISTRIBUTION
+      // ====================================
 
       QuizSession.aggregate([
         {
@@ -404,20 +567,29 @@ router.get("/stats", async (req, res) => {
             },
           },
         },
+
         {
           $group: {
             _id: "$difficulty",
-            count: { $sum: 1 },
+
+            count: {
+              $sum: 1,
+            },
+
             averageScore: {
               $avg: "$percentage",
             },
           },
         },
+
         {
           $project: {
             _id: 0,
+
             name: "$_id",
+
             count: 1,
+
             averageScore: {
               $round: ["$averageScore", 2],
             },
@@ -425,16 +597,22 @@ router.get("/stats", async (req, res) => {
         },
       ]),
 
+      // ====================================
       // RECENT ATTEMPTS
+      // ====================================
 
       QuizSession.find()
         .select("-answers -questions")
         .populate("userId", "name email")
-        .sort({ createdAt: -1 })
+        .sort({
+          createdAt: -1,
+        })
         .limit(10)
         .lean(),
 
+      // ====================================
       // LAST 30 DAYS ACTIVITY
+      // ====================================
 
       QuizSession.aggregate([
         {
@@ -447,27 +625,39 @@ router.get("/stats", async (req, res) => {
             },
           },
         },
+
         {
           $group: {
             _id: {
               $dateToString: {
                 format: "%Y-%m-%d",
+
                 date: "$createdAt",
+
                 timezone: "Asia/Kolkata",
               },
             },
-            attempts: { $sum: 1 },
+
+            attempts: {
+              $sum: 1,
+            },
           },
         },
+
         {
           $project: {
             _id: 0,
+
             date: "$_id",
+
             attempts: 1,
           },
         },
+
         {
-          $sort: { date: 1 },
+          $sort: {
+            date: 1,
+          },
         },
       ]),
     ]);
@@ -522,9 +712,13 @@ router.get("/stats", async (req, res) => {
       },
 
       statusStats,
+
       categoryStats,
+
       difficultyStats,
+
       recentAttempts,
+
       dailyActivity,
     });
 
@@ -561,13 +755,15 @@ router.get("/metadata", async (req, res) => {
 });
 
 // ========================================
-// EXPORT ASSESSMENT REPORT
+// PART B — EXPORT ASSESSMENT REPORT
 // GET /api/admin/quiz/export
+// WITH AUDIT LOGGING
 // ========================================
 
 router.get("/export", async (req, res) => {
   try {
-    const filter = await buildFilter(req.query);
+    const filter =
+      await buildFilter(req.query);
 
     const exportLimit = 10000;
 
@@ -577,30 +773,41 @@ router.get("/export", async (req, res) => {
     if (count > exportLimit) {
       return res.status(400).json({
         success: false,
+
         message:
           "Too many records. Apply additional filters.",
       });
     }
 
-    const attempts = await QuizSession.find(filter)
-      .select("-questions -answers")
-      .populate("userId", "name email")
-      .sort({ createdAt: -1 })
-      .limit(exportLimit)
-      .lean();
+    const attempts =
+      await QuizSession.find(filter)
+        .select("-questions -answers")
+        .populate("userId", "name email")
+        .sort({
+          createdAt: -1,
+        })
+        .limit(exportLimit)
+        .lean();
 
+    // ====================================
+    // CSV SECURITY
     // Prevent spreadsheet formula injection
-    // and escape CSV special characters.
+    // and escape special characters
+    // ====================================
 
     function csvCell(value) {
       let text = String(value ?? "");
 
-      if (/^[\s]*[=+\-@]|^[\t\r\n]/.test(text)) {
+      if (
+        /^[\s]*[=+\-@]|^[\t\r\n]/.test(text)
+      ) {
         text = "'" + text;
       }
 
       return `"${text.replace(/"/g, '""')}"`;
     }
+
+    // CSV column headers
 
     const headers = [
       "Session ID",
@@ -624,23 +831,41 @@ router.get("/export", async (req, res) => {
       "Submitted At",
     ];
 
+    // Convert attempts into CSV rows
+
     const rows = attempts.map((attempt) => [
       attempt._id,
+
       attempt.userId?.name || "Deleted user",
+
       attempt.userId?.email || "",
+
       attempt.title,
+
       attempt.category,
+
       attempt.difficulty,
+
       attempt.status,
+
       attempt.totalQuestions,
+
       attempt.attemptedQuestions,
+
       attempt.correctAnswers,
+
       attempt.incorrectAnswers,
+
       attempt.unansweredQuestions,
+
       attempt.percentage,
+
       attempt.accuracy,
+
       attempt.timeTakenSeconds,
+
       attempt.proctoring?.totalViolations || 0,
+
       attempt.review?.status || "not_required",
 
       attempt.startedAt
@@ -656,6 +881,8 @@ router.get("/export", async (req, res) => {
         : "",
     ]);
 
+    // Generate CSV content
+
     const csv = [
       headers.map(csvCell).join(","),
 
@@ -667,6 +894,45 @@ router.get("/export", async (req, res) => {
     const date =
       new Date().toISOString().slice(0, 10);
 
+    const fileName =
+      `quiz-report-${date}.csv`;
+
+    // ====================================
+    // AUDIT LOG — EXPORT
+    // ====================================
+
+    setAuditContext(req, {
+      action: "EXPORT",
+
+      module: "QUIZ",
+
+      description:
+        `Administrator exported ${attempts.length} quiz assessment records`,
+
+      resourceType: "QuizSession",
+
+      resourceName: "Quiz Assessment Report",
+
+      metadata: {
+        operation: "EXPORT",
+
+        format: "CSV",
+
+        fileName,
+
+        exportedCount: attempts.length,
+
+        exportLimit,
+
+        filters:
+          exportFilterSnapshot(req.query),
+      },
+    });
+
+    // ====================================
+    // SEND CSV RESPONSE
+    // ====================================
+
     res.setHeader(
       "Content-Type",
       "text/csv; charset=utf-8"
@@ -674,7 +940,7 @@ router.get("/export", async (req, res) => {
 
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="quiz-report-${date}.csv"`
+      `attachment; filename="${fileName}"`
     );
 
     res.setHeader(
@@ -708,7 +974,8 @@ router.get("/", async (req, res) => {
       100
     );
 
-    const filter = await buildFilter(req.query);
+    const filter =
+      await buildFilter(req.query);
 
     const allowedSortFields = [
       "createdAt",
@@ -719,31 +986,40 @@ router.get("/", async (req, res) => {
       "proctoring.totalViolations",
     ];
 
-    const sortBy = allowedSortFields.includes(
-      req.query.sortBy
-    )
-      ? req.query.sortBy
-      : "createdAt";
+    const sortBy =
+      allowedSortFields.includes(
+        req.query.sortBy
+      )
+        ? req.query.sortBy
+        : "createdAt";
 
     const sortOrder =
-      req.query.sortOrder === "asc" ? 1 : -1;
+      req.query.sortOrder === "asc"
+        ? 1
+        : -1;
 
-    const [attempts, totalAttempts] =
-      await Promise.all([
+    const [
+      attempts,
+      totalAttempts,
+    ] = await Promise.all([
 
-        QuizSession.find(filter)
-          .select("-questions -answers")
-          .populate("userId", "name email role")
-          .sort({
-            [sortBy]: sortOrder,
-            _id: -1,
-          })
-          .skip((page - 1) * limit)
-          .limit(limit)
-          .lean(),
+      QuizSession.find(filter)
+        .select("-questions -answers")
+        .populate(
+          "userId",
+          "name email role"
+        )
+        .sort({
+          [sortBy]: sortOrder,
 
-        QuizSession.countDocuments(filter),
-      ]);
+          _id: -1,
+        })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+
+      QuizSession.countDocuments(filter),
+    ]);
 
     const now = Date.now();
 
@@ -753,8 +1029,9 @@ router.get("/", async (req, res) => {
 
         expiredPending:
           attempt.status === "in_progress" &&
-          new Date(attempt.expiresAt).getTime()
-            <= now,
+          new Date(
+            attempt.expiresAt
+          ).getTime() <= now,
       })
     );
 
@@ -765,11 +1042,14 @@ router.get("/", async (req, res) => {
 
       pagination: {
         currentPage: page,
+
         totalPages: Math.max(
           1,
           Math.ceil(totalAttempts / limit)
         ),
+
         totalAttempts,
+
         limit,
       },
     });
@@ -788,90 +1068,139 @@ router.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
+    // Validate MongoDB ObjectId
+
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
+
         message: "Invalid quiz session ID.",
       });
     }
 
+    // Retrieve quiz details
+
     const quiz = await QuizSession.findById(id)
       .select("+questions")
-      .populate("userId", "name email role")
-      .populate("review.reviewedBy", "name email")
+      .populate(
+        "userId",
+        "name email role"
+      )
+      .populate(
+        "review.reviewedBy",
+        "name email"
+      )
       .lean();
 
     if (!quiz) {
       return res.status(404).json({
         success: false,
+
         message: "Quiz session not found.",
       });
     }
+
+    // Retrieve proctoring violation logs
 
     const violationLogs =
       await ProctoringLog.find({
         sessionId: id,
       })
-        .sort({ occurredAt: 1 })
+        .sort({
+          occurredAt: 1,
+        })
         .lean();
 
+    // Check assessment completion status
+
     const completed =
-      COMPLETED_STATUSES.includes(quiz.status);
+      COMPLETED_STATUSES.includes(
+        quiz.status
+      );
+
+    // Map submitted student answers
 
     const answers = new Map(
       (quiz.answers || []).map((answer) => [
         answer.questionId,
+
         answer.selectedAnswerIndex,
       ])
     );
 
+    // Prepare question details
+
     const questionDetails =
-      (quiz.questions || []).map((question) => {
-        const selectedAnswerIndex =
-          answers.get(question.questionId);
+      (quiz.questions || []).map(
+        (question) => {
+          const selectedAnswerIndex =
+            answers.get(
+              question.questionId
+            );
 
-        const attempted = Number.isInteger(
-          selectedAnswerIndex
-        );
+          const attempted =
+            Number.isInteger(
+              selectedAnswerIndex
+            );
 
-        const details = {
-          questionId: question.questionId,
-          question: question.question,
-          category: question.category,
-          topic: question.topic,
-          difficulty: question.difficulty,
-          options: question.options,
+          const details = {
+            questionId:
+              question.questionId,
 
-          selectedAnswerIndex:
-            attempted
-              ? selectedAnswerIndex
-              : null,
+            question:
+              question.question,
 
-          attempted,
-        };
+            category:
+              question.category,
 
-        // Do not expose correct answers
-        // while an assessment is ongoing.
+            topic:
+              question.topic,
 
-        if (completed) {
-          details.correctAnswerIndex =
-            question.correctAnswerIndex;
+            difficulty:
+              question.difficulty,
 
-          details.explanation =
-            question.explanation;
+            options:
+              question.options,
 
-          details.isCorrect =
-            attempted &&
-            selectedAnswerIndex ===
+            selectedAnswerIndex:
+              attempted
+                ? selectedAnswerIndex
+                : null,
+
+            attempted,
+          };
+
+          // =================================
+          // ANSWER KEY PROTECTION
+          // Do not expose correct answers
+          // during an ongoing assessment.
+          // =================================
+
+          if (completed) {
+            details.correctAnswerIndex =
               question.correctAnswerIndex;
-        }
 
-        return details;
-      });
+            details.explanation =
+              question.explanation;
+
+            details.isCorrect =
+              attempted &&
+              selectedAnswerIndex ===
+                question.correctAnswerIndex;
+          }
+
+          return details;
+        }
+      );
+
+    // Remove original questions and answers
+    // from the response summary
 
     const {
       questions,
+
       answers: storedAnswers,
+
       ...quizSummary
     } = quiz;
 
@@ -883,8 +1212,9 @@ router.get("/:id", async (req, res) => {
 
         expiredPending:
           quiz.status === "in_progress" &&
-          new Date(quiz.expiresAt).getTime()
-            <= Date.now(),
+          new Date(
+            quiz.expiresAt
+          ).getTime() <= Date.now(),
 
         questions: questionDetails,
       },
@@ -896,9 +1226,11 @@ router.get("/:id", async (req, res) => {
     return handleError(res, error);
   }
 });
+
 // ========================================
-// REVIEW FLAGGED ASSESSMENT
+// PART A — REVIEW FLAGGED ASSESSMENT
 // PATCH /api/admin/quiz/:id/review
+// WITH AUDIT LOGGING
 // ========================================
 
 router.patch("/:id/review", async (req, res) => {
@@ -910,25 +1242,41 @@ router.patch("/:id/review", async (req, res) => {
       notes = "",
     } = req.body || {};
 
+    // ====================================
+    // VALIDATE QUIZ SESSION ID
+    // ====================================
+
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
+
         message: "Invalid quiz session ID.",
       });
     }
 
+    // ====================================
+    // VALIDATE REVIEW STATUS
+    // ====================================
+
     const allowedStatuses = [
       "pending",
+
       "cleared",
+
       "confirmed_violation",
     ];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
+
         message: "Invalid review status.",
       });
     }
+
+    // ====================================
+    // VALIDATE REVIEW NOTES
+    // ====================================
 
     if (
       typeof notes !== "string" ||
@@ -936,6 +1284,7 @@ router.patch("/:id/review", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
+
         message:
           "Review notes cannot exceed 2000 characters.",
       });
@@ -947,41 +1296,78 @@ router.patch("/:id/review", async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
+
         message:
           "Please provide notes explaining your decision.",
       });
     }
 
-    const quiz = await QuizSession.findById(id);
+    // ====================================
+    // RETRIEVE QUIZ SESSION
+    // ====================================
+
+    const quiz =
+      await QuizSession.findById(id);
 
     if (!quiz) {
       return res.status(404).json({
         success: false,
+
         message: "Quiz session not found.",
       });
     }
 
+    // ====================================
+    // VERIFY COMPLETED ASSESSMENT
+    // ====================================
+
     if (
-      !COMPLETED_STATUSES.includes(quiz.status)
+      !COMPLETED_STATUSES.includes(
+        quiz.status
+      )
     ) {
       return res.status(409).json({
         success: false,
+
         message:
           "Only completed assessments can be reviewed.",
       });
     }
+
+    // ====================================
+    // VERIFY FLAGGED ASSESSMENT
+    // ====================================
 
     if (
       !quiz.proctoring?.flaggedForReview
     ) {
       return res.status(400).json({
         success: false,
+
         message:
           "This assessment is not flagged for review.",
       });
     }
 
-    // Store administrative review.
+    // ====================================
+    // CAPTURE ORIGINAL AUDIT SNAPSHOT
+    // ====================================
+
+    const beforeAudit =
+      quizReviewSnapshot(quiz);
+
+    const previousNotes =
+      quiz.review?.notes || "";
+
+    const previousReviewStatus =
+      quiz.review?.status || "not_required";
+
+    const previousScore =
+      quiz.percentage ?? 0;
+
+    // ====================================
+    // STORE ADMINISTRATIVE REVIEW
+    // ====================================
 
     quiz.review.status = status;
 
@@ -991,12 +1377,111 @@ router.patch("/:id/review", async (req, res) => {
 
     quiz.review.reviewedAt = new Date();
 
+    // Save the updated quiz session
+
     await quiz.save();
+
+    // ====================================
+    // CAPTURE UPDATED AUDIT SNAPSHOT
+    // ====================================
+
+    const afterAudit =
+      quizReviewSnapshot(quiz);
+
+    const reviewStatusChanged =
+      previousReviewStatus !==
+      quiz.review.status;
+
+    const reviewNotesChanged =
+      previousNotes !==
+      quiz.review.notes;
+
+    // ====================================
+    // GENERATE AUDIT DESCRIPTION
+    // ====================================
+
+    let description =
+      "Administrator updated an assessment review";
+
+    if (status === "confirmed_violation") {
+      description =
+        "Administrator confirmed a proctoring violation";
+    }
+
+    if (status === "cleared") {
+      description =
+        "Administrator cleared a flagged assessment";
+    }
+
+    if (status === "pending") {
+      description =
+        "Administrator marked an assessment review as pending";
+    }
+
+    // ====================================
+    // AUDIT LOG — QUIZ REVIEW
+    // ====================================
+
+    setAuditContext(req, {
+      action: "REVIEW",
+
+      module: "QUIZ",
+
+      description,
+
+      resourceId: quiz._id,
+
+      resourceType: "QuizSession",
+
+      resourceName:
+        quiz.title || `Quiz ${quiz._id}`,
+
+      before: beforeAudit,
+
+      after: afterAudit,
+
+      metadata: {
+        operation: "QUIZ_REVIEW",
+
+        studentId:
+          afterAudit.studentId,
+
+        previousReviewStatus,
+
+        newReviewStatus:
+          quiz.review.status,
+
+        reviewStatusChanged,
+
+        reviewNotesChanged,
+
+        totalViolations:
+          quiz.proctoring?.totalViolations || 0,
+
+        fullscreenExits:
+          quiz.proctoring?.fullscreenExits || 0,
+
+        tabSwitches:
+          quiz.proctoring?.tabSwitches || 0,
+
+        scoreChanged:
+          previousScore !==
+          (quiz.percentage ?? 0),
+      },
+    });
+
+    // ====================================
+    // POPULATE REVIEWER INFORMATION
+    // ====================================
 
     await quiz.populate(
       "review.reviewedBy",
       "name email"
     );
+
+    // ====================================
+    // SEND SUCCESS RESPONSE
+    // ====================================
 
     return res.json({
       success: true,
@@ -1008,9 +1493,15 @@ router.patch("/:id/review", async (req, res) => {
     });
 
   } catch (error) {
+
+    // ====================================
+    // HANDLE CONCURRENT REVIEW UPDATES
+    // ====================================
+
     if (error.name === "VersionError") {
       return res.status(409).json({
         success: false,
+
         message:
           "Assessment was updated by another request. Refresh and try again.",
       });
@@ -1019,6 +1510,7 @@ router.patch("/:id/review", async (req, res) => {
     return handleError(res, error);
   }
 });
+
 // ========================================
 // EXPORT ROUTER
 // ========================================

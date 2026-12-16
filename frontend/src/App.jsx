@@ -54,7 +54,8 @@ import RoleProtectedRoute from "./components/RoleProtectedRoute";
 
 import AdminLayout from "./admin/layouts/AdminLayout";
 import AdminDashboard from "./admin/pages/AdminDashboard";
-
+import AuditLogs from "./admin/pages/AuditLogs";
+import AuditLogDetails from "./admin/pages/AuditLogDetails";
 // Temporary page for upcoming modules
 
 function ComingSoon({ title }) {
@@ -244,13 +245,16 @@ function App() {
             <Route
   path="analytics"
   element={<AdminAnalytics />}
-/>
+/>a
 
             <Route
-              path="audit-logs"
-              element={<ComingSoon title="Audit Logs" />}
-            />
-
+  path="audit-logs"
+  element={<AuditLogs />}
+/>
+<Route
+  path="audit-logs/:id"
+  element={<AuditLogDetails />}
+/>
             <Route
               path="settings"
               element={<ComingSoon title="Settings" />}
