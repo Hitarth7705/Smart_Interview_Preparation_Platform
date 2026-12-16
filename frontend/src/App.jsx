@@ -32,6 +32,8 @@ import MCQManagement from
   "./admin/pages/MCQManagement";
   import QuizHistory from "./pages/QuizHistory";
 import QuizResult from "./pages/QuizResult";
+import AdminAnalytics from
+  "./admin/pages/AdminAnalytics";
 // Student pages
 
 import Dashboard from "./pages/Dashboard";
@@ -179,21 +181,6 @@ function App() {
               path="dashboard"
               element={<AdminDashboard />}
             />
-
-  <Route
-    path="users"
-    element={<UserManagement />}
-  />
-
-  <Route
-    path="users/:id"
-    element={<UserDetails />}
-  />
-
-  <Route
-    path="roles"
-    element={<RoleManagement />}
-  />
             <Route
   path="quizzes"
   element={<QuizManagement />}
@@ -255,9 +242,9 @@ function App() {
 />
 
             <Route
-              path="analytics"
-              element={<ComingSoon title="Analytics" />}
-            />
+  path="analytics"
+  element={<AdminAnalytics />}
+/>
 
             <Route
               path="audit-logs"

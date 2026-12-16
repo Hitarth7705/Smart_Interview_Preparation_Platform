@@ -45,7 +45,21 @@ const codingSubmissionSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+codingSubmissionSchema.index({
+  userId: 1,
+  createdAt: -1,
+});
 
+codingSubmissionSchema.index({
+  userId: 1,
+  questionId: 1,
+  verdict: 1,
+});
+
+codingSubmissionSchema.index({
+  createdAt: -1,
+  language: 1,
+});
 module.exports = mongoose.model(
   "CodingSubmission",
   codingSubmissionSchema

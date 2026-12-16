@@ -602,3 +602,88 @@ export async function exportAdminSRSReport(
     window.URL.revokeObjectURL(url);
   }, 1000);
 }
+// ========================================
+// ADVANCED ADMIN ANALYTICS
+// ========================================
+
+export const getAdminAnalytics = (
+  days = 30
+) =>
+  adminRequest(
+    `/analytics/overview?days=${days}`
+  );
+
+export const getAnalyticsLeaderboard = ({
+  days = 30,
+  page = 1,
+  limit = 10,
+  search = "",
+} = {}) => {
+  const params = new URLSearchParams({
+    days: String(days),
+    page: String(page),
+    limit: String(limit),
+    search,
+  });
+
+  return adminRequest(
+    `/analytics/leaderboard?${params}`
+  );
+};
+
+export async function exportAnalyticsReport({
+  days = 30,
+  type = "students",
+} = {}) {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    throw new Error("Authentication required");
+  }
+
+  const params = new URLSearchParams({
+    days: String(days),
+    type,
+  });
+
+  const response = await fetch(
+    `${API_BASE}/api/admin/analytics/export?${params}`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    const data = await response.json()
+      .catch(() => ({}));
+
+    throw new Error(
+      data.message || "Unable to export report"
+    );
+  }
+
+  const blob = await response.blob();
+
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+
+  link.href = url;
+
+  link.download =
+    `analytics-${type}-${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+
+  document.body.appendChild(link);
+
+  link.click();
+  link.remove();
+
+  setTimeout(
+    () => URL.revokeObjectURL(url),
+    1000
+  );
+}

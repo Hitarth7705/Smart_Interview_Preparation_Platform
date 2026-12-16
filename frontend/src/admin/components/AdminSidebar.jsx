@@ -17,6 +17,7 @@ import {
   ClipboardCheck,
   LogOut,
   Brain,
+  ChartNoAxesCombined,
 } from "lucide-react";
 
 const navigation = [
@@ -63,7 +64,7 @@ const navigation = [
   {
     label: "Analytics",
     path: "/admin/analytics",
-    icon: BarChart3,
+    icon: ChartNoAxesCombined,
   },
   {
     label: "Audit Logs",

@@ -145,10 +145,9 @@ const PERMISSION_MATRIX = [
   {
   key: "manage_srs",
   label: "Manage SRS and revision analytics",
-  admin: true,
-  student: false,
-  recruiter: false,
-  placement_officer: false,
+  category: "Administration",
+  roles: [ROLES.ADMIN],
+  implemented: true,
 },
   {
     key: "placement_analytics",
@@ -164,6 +163,20 @@ const PERMISSION_MATRIX = [
     roles: [ROLES.ADMIN],
     implemented: false,
   },
+  {
+  key: "view_platform_analytics",
+  label: "View platform-wide analytics",
+  category: "Administration",
+  roles: [ROLES.ADMIN],
+  implemented: true,
+},
+{
+  key: "export_analytics_reports",
+  label: "Export analytics reports",
+  category: "Administration",
+  roles: [ROLES.ADMIN],
+  implemented: true,
+},
 ];
 
 module.exports = {

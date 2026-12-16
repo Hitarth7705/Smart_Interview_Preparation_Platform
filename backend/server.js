@@ -26,6 +26,9 @@ const cors = require("cors");
 const connectDB = require("./config/db");
 const adminSRSRoutes = require("./routes/adminSRS");
 const SRSCard = require("./models/SRSCard");
+const adminAnalyticsRoutes = require(
+  "./routes/adminAnalytics"
+);
 // ========================================
 // STUDENT AND AUTH ROUTE IMPORTS
 // ========================================
@@ -115,27 +118,48 @@ app.use("/api/mcq", mcqRoutes);
 app.use("/api/quiz", quizRoutes);
 app.use("/api/srs", srsRoutes);
 app.use("/api/coding", codingRoutes);
-
-// =========================// ========================================
+// ========================================
 // ADMIN MANAGEMENT APIs
 // ========================================
 
-app.use("/api/admin/questions", adminQuestionRoutes);
+app.use(
+  "/api/admin/questions",
+  adminQuestionRoutes
+);
 
-app.use("/api/admin/dsa", adminDSARoutes);
+app.use(
+  "/api/admin/dsa",
+  adminDSARoutes
+);
 
-app.use("/api/admin/coding", adminCodingRoutes);
+app.use(
+  "/api/admin/coding",
+  adminCodingRoutes
+);
 
-app.use("/api/admin/mcq", adminMCQRoutes);
+app.use(
+  "/api/admin/mcq",
+  adminMCQRoutes
+);
 
-// ADMIN QUIZ MANAGEMENT
-app.use("/api/admin/quiz", adminQuizRoutes);
+app.use(
+  "/api/admin/quiz",
+  adminQuizRoutes
+);
 
-app.use("/api/admin/srs", adminSRSRoutes);
+app.use(
+  "/api/admin/srs",
+  adminSRSRoutes
+);
 
-// General admin routes must remain last
+app.use(
+  "/api/admin/analytics",
+  adminAnalyticsRoutes
+);
+
+// General admin routes remain last
+
 app.use("/api/admin", adminRoutes);
-
 // ========================================
 // UNKNOWN API ROUTES
 // ========================================
