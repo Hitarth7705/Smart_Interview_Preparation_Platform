@@ -33,8 +33,13 @@ async function judge0Request(method, path, data) {
     timeout: 15000,
   });
 }
-
-async function executeCode({ code, language, stdin, timeLimit = 2 }) {
+async function executeCode({
+  code,
+  language,
+  stdin,
+  timeLimit = 2,
+  memoryLimit = 128000,
+}) {
   const languageId = LANGUAGE_IDS[language];
 
   if (!languageId) {
@@ -50,7 +55,13 @@ async function executeCode({ code, language, stdin, timeLimit = 2 }) {
       stdin: stdin || "",
       cpu_time_limit: Math.min(Math.max(Number(timeLimit), 1), 5),
       wall_time_limit: 10,
-      memory_limit: 128000,
+      memory_limit: Math.min(
+  Math.max(
+    Number(memoryLimit) || 128000,
+    16000
+  ),
+  256000
+),
     }
   );
 

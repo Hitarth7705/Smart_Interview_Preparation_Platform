@@ -9,7 +9,10 @@ import {
   motion,
   AnimatePresence,
 } from "framer-motion";
-
+import {
+  // Existing icons
+  History,
+} from "lucide-react";
 import {
   Code2,
   LayoutDashboard,
@@ -53,6 +56,11 @@ const navigation = [
     path: "/quiz",
     icon: ClipboardList,
   },
+  {
+  label: "Quiz History",
+  path: "/quiz/history",
+  icon: History,
+},
   {
     label: "SRS Practice",
     path: "/srs-practice",
@@ -115,6 +123,7 @@ export default function Navbar() {
               <NavLink
                 key={item.path}
                 to={item.path}
+                end={item.path === "/quiz"}
                 className={({ isActive }) =>
                   `learn-nav-link ${
                     isActive ? "active" : ""
@@ -175,6 +184,7 @@ export default function Navbar() {
                 <NavLink
                   key={item.path}
                   to={item.path}
+                  end={item.path === "/quiz"}
                   onClick={() => setMenuOpen(false)}
                   className={({ isActive }) =>
                     `learn-nav-link ${

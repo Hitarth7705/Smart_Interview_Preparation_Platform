@@ -46,11 +46,46 @@ export default function Login() {
       const data = await response.json();
 
       if (response.ok) {
-        localStorage.setItem("token", data.token);
-        navigate("/dashboard");
-      } else {
-        setError(data.message || "Invalid login credentials.");
-      }
+  if (!data.token || !data.user?.role) {
+    setError("Invalid authentication response.");
+    return;
+  }
+
+  // Store authentication information
+  localStorage.setItem("token", data.token);
+
+  localStorage.setItem(
+    "user",
+    JSON.stringify(data.user)
+  );
+
+  // Redirect based on user role
+  switch (data.user.role) {
+    case "admin":
+      navigate("/admin/dashboard", { replace: true });
+      break;
+
+    case "student":
+      navigate("/dashboard", { replace: true });
+      break;
+
+    case "recruiter":
+      navigate("/recruiter/dashboard", { replace: true });
+      break;
+
+    case "placement_officer":
+      navigate("/placement/dashboard", { replace: true });
+      break;
+
+    default:
+      navigate("/unauthorized", { replace: true });
+  }
+
+} else {
+  setError(
+    data.message || "Invalid login credentials."
+  );
+}
     } catch (err) {
       setError("Server error. Please try again.");
     } finally {

@@ -5,297 +5,59 @@ import {
   useState,
 } from "react";
 
+import {
+  recordQuizViolation,
+} from "../services/quizService";
+
 const useQuizProctoring = ({
-  maxViolations = 3,
-  onMaxViolations,
+  sessionId,
+  enabled = false,
+  onViolation,
+  onCompleted,
+  onError,
 } = {}) => {
-
-  const [isStarted, setIsStarted] = useState(false);
-
   const [isFullscreen, setIsFullscreen] =
-    useState(false);
-
-  const [violationCount, setViolationCount] =
-    useState(0);
+    useState(Boolean(document.fullscreenElement));
 
   const [warning, setWarning] = useState("");
 
-  // ========================================
-  // Refs
-  // ========================================
-
-  const lastViolationTime = useRef(0);
-
-  const violationCountRef = useRef(0);
-
   const activeRef = useRef(false);
+  const lastViolationRef = useRef(0);
+  const queueRef = useRef(Promise.resolve());
+  const pendingRef = useRef([]);
 
-  const terminatedRef = useRef(false);
-
-  const onMaxViolationsRef = useRef(
-    onMaxViolations
-  );
+  const callbacksRef = useRef({
+    onViolation,
+    onCompleted,
+    onError,
+  });
 
   useEffect(() => {
-    onMaxViolationsRef.current =
-      onMaxViolations;
-  }, [onMaxViolations]);
-
-  // ========================================
-  // Record Proctoring Violation
-  // ========================================
-
-  const recordViolation = useCallback(
-    (message) => {
-
-      if (
-        !activeRef.current ||
-        terminatedRef.current
-      ) {
-        return;
-      }
-
-      const now = Date.now();
-
-      // Prevent duplicate violations when
-      // multiple browser events fire together.
-
-      if (
-        now - lastViolationTime.current < 1500
-      ) {
-        return;
-      }
-
-      lastViolationTime.current = now;
-
-      violationCountRef.current += 1;
-
-      const count = violationCountRef.current;
-
-      setViolationCount(count);
-      setWarning(message);
-
-      // Automatically end after 3 violations.
-
-      if (count >= maxViolations) {
-
-        terminatedRef.current = true;
-        activeRef.current = false;
-
-        setIsStarted(false);
-
-        onMaxViolationsRef.current?.(count);
-      }
-
-    },
-    [maxViolations]
-  );
-
-  // ========================================
-  // Start Proctored Quiz
-  // ========================================
-
-  const startProctoredQuiz = useCallback(
-    async () => {
-
-      if (
-        activeRef.current ||
-        terminatedRef.current
-      ) {
-        return false;
-      }
-
-      try {
-
-        if (!document.fullscreenElement) {
-
-          if (
-            !document.documentElement.requestFullscreen
-          ) {
-            throw new Error(
-              "Fullscreen is not supported."
-            );
-          }
-
-          await document.documentElement
-            .requestFullscreen();
-        }
-
-        if (!document.fullscreenElement) {
-          throw new Error(
-            "Fullscreen permission was denied."
-          );
-        }
-
-        activeRef.current = true;
-
-        setIsStarted(true);
-        setIsFullscreen(true);
-        setWarning("");
-
-        return true;
-
-      } catch (error) {
-
-        console.error(
-          "Could not enter fullscreen:",
-          error
-        );
-
-        setWarning(
-          "Fullscreen permission was not granted. " +
-          "Please allow fullscreen mode and try again."
-        );
-
-        return false;
-      }
-
-    },
-    []
-  );
-
-  // ========================================
-  // Resume Fullscreen
-  // ========================================
-
-  const resumeFullscreen = useCallback(
-    async () => {
-
-      if (
-        !activeRef.current ||
-        terminatedRef.current
-      ) {
-        return false;
-      }
-
-      try {
-
-        if (!document.fullscreenElement) {
-          await document.documentElement
-            .requestFullscreen();
-        }
-
-        const fullscreen = Boolean(
-          document.fullscreenElement
-        );
-
-        setIsFullscreen(fullscreen);
-
-        if (!fullscreen) {
-          throw new Error(
-            "Unable to restore fullscreen."
-          );
-        }
-
-        // Do not reset violation count here.
-
-        setWarning("");
-
-        return true;
-
-      } catch (error) {
-
-        console.error(
-          "Could not resume fullscreen:",
-          error
-        );
-
-        setWarning(
-          "Unable to restore fullscreen. " +
-          "Please try again."
-        );
-
-        return false;
-      }
-
-    },
-    []
-  );
-
-  // ========================================
-  // Stop Proctoring
-  // ========================================
-
-  const stopProctoring = useCallback(
-    async () => {
-
-      // Disable monitoring before exiting fullscreen.
-      // This prevents normal quiz completion from
-      // being counted as a violation.
-
-      activeRef.current = false;
-
-      setIsStarted(false);
-      setWarning("");
-
-      if (document.fullscreenElement) {
-
-        try {
-
-          await document.exitFullscreen();
-
-        } catch (error) {
-
-          console.error(
-            "Could not exit fullscreen:",
-            error
-          );
-        }
-      }
-
-      setIsFullscreen(
-        Boolean(document.fullscreenElement)
-      );
-
-    },
-    []
-  );
-
-  // ========================================
-  // Reset For New Quiz
-  // ========================================
-
-  const resetProctoring = useCallback(() => {
-
-    if (activeRef.current) return;
-
-    violationCountRef.current = 0;
-
-    lastViolationTime.current = 0;
-
-    terminatedRef.current = false;
-
-    setViolationCount(0);
-    setIsStarted(false);
-
-    setIsFullscreen(
-      Boolean(document.fullscreenElement)
-    );
-
-    setWarning("");
-
-  }, []);
-
-  // ========================================
-  // Browser Event Monitoring
-  // ========================================
-
-  useEffect(() => {
-
-    const handleVisibilityChange = () => {
-
-      if (
-        activeRef.current &&
-        document.hidden
-      ) {
-
-        recordViolation(
-          "You switched tabs or left the quiz window."
-        );
-      }
+    callbacksRef.current = {
+      onViolation,
+      onCompleted,
+      onError,
     };
+  }, [onViolation, onCompleted, onError]);
 
-    const handleFullscreenChange = () => {
+  // ========================================
+  // ENTER FULLSCREEN
+  // ========================================
+
+  const enterFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        if (
+          !document.documentElement.requestFullscreen
+        ) {
+          throw new Error(
+            "Fullscreen is not supported."
+          );
+        }
+
+        await document.documentElement
+          .requestFullscreen();
+      }
 
       const fullscreen = Boolean(
         document.fullscreenElement
@@ -303,15 +65,180 @@ const useQuizProctoring = ({
 
       setIsFullscreen(fullscreen);
 
-      if (
-        activeRef.current &&
-        !fullscreen
-      ) {
-
-        recordViolation(
-          "You exited fullscreen mode."
+      if (!fullscreen) {
+        throw new Error(
+          "Fullscreen permission was denied."
         );
       }
+
+      setWarning("");
+
+      return true;
+
+    } catch (error) {
+      setWarning(
+        error.message ||
+        "Please allow fullscreen mode."
+      );
+
+      return false;
+    }
+  }, []);
+
+  // ========================================
+  // STOP MONITORING
+  // ========================================
+
+  const stopProctoring = useCallback(async () => {
+    activeRef.current = false;
+    setWarning("");
+
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch (error) {
+      console.error(
+        "Fullscreen cleanup failed:",
+        error
+      );
+    }
+
+    setIsFullscreen(
+      Boolean(document.fullscreenElement)
+    );
+  }, []);
+
+  // ========================================
+  // SEND PENDING VIOLATIONS
+  // ========================================
+
+  const flushViolations = useCallback(() => {
+    const task = queueRef.current
+      .catch(() => {})
+      .then(async () => {
+        while (pendingRef.current.length) {
+          const event = pendingRef.current[0];
+
+          const response =
+            await recordQuizViolation(
+              event.sessionId,
+              event.type,
+              event.eventId
+            );
+
+          pendingRef.current.shift();
+
+          if (response.completed) {
+            activeRef.current = false;
+            pendingRef.current = [];
+
+            callbacksRef.current
+              .onCompleted?.(response.result);
+
+            return response;
+          }
+
+          callbacksRef.current
+            .onViolation?.(response);
+        }
+
+        return null;
+      });
+
+    queueRef.current = task;
+
+    return task;
+  }, []);
+
+  // ========================================
+  // RECORD VIOLATION
+  // ========================================
+
+  const reportViolation = useCallback(
+    (type) => {
+      if (!activeRef.current || !sessionId) {
+        return;
+      }
+
+      const now = Date.now();
+
+      // Avoid counting related browser events
+      // multiple times within a short interval.
+
+      if (now - lastViolationRef.current < 1500) {
+        return;
+      }
+
+      lastViolationRef.current = now;
+
+      const eventId =
+        window.crypto?.randomUUID?.() ||
+        `${now}-${Math.random()
+          .toString(36)
+          .slice(2)}`;
+
+      const message =
+        type === "fullscreen_exit"
+          ? "You exited fullscreen mode."
+          : "You switched browser tabs.";
+
+      setWarning(message);
+
+      pendingRef.current.push({
+        sessionId,
+        type,
+        eventId,
+      });
+
+      flushViolations().catch((error) => {
+        setWarning(
+          "Violation reporting failed. " +
+          "Please restore your connection."
+        );
+
+        callbacksRef.current
+          .onError?.(error.message);
+      });
+    },
+    [sessionId, flushViolations]
+  );
+
+  // ========================================
+  // BROWSER EVENT MONITORING
+  // ========================================
+
+  useEffect(() => {
+    activeRef.current =
+      Boolean(enabled && sessionId);
+
+    if (!activeRef.current) {
+      return;
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        reportViolation("tab_switch");
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      const fullscreen = Boolean(
+        document.fullscreenElement
+      );
+
+      setIsFullscreen(fullscreen);
+
+      if (!fullscreen) {
+        reportViolation("fullscreen_exit");
+      }
+    };
+
+    const handleOnline = () => {
+      flushViolations().catch((error) => {
+        callbacksRef.current
+          .onError?.(error.message);
+      });
     };
 
     document.addEventListener(
@@ -324,7 +251,13 @@ const useQuizProctoring = ({
       handleFullscreenChange
     );
 
+    window.addEventListener(
+      "online",
+      handleOnline
+    );
+
     return () => {
+      activeRef.current = false;
 
       document.removeEventListener(
         "visibilitychange",
@@ -335,55 +268,38 @@ const useQuizProctoring = ({
         "fullscreenchange",
         handleFullscreenChange
       );
+
+      window.removeEventListener(
+        "online",
+        handleOnline
+      );
     };
-
-  }, [recordViolation]);
-
-  // ========================================
-  // Cleanup When Leaving Quiz Page
-  // ========================================
+  }, [
+    enabled,
+    sessionId,
+    reportViolation,
+    flushViolations,
+  ]);
 
   useEffect(() => {
-
     return () => {
-
-      const wasActive = activeRef.current;
-
       activeRef.current = false;
 
-      if (
-        wasActive &&
-        document.fullscreenElement
-      ) {
-
-        document.exitFullscreen().catch(
-          (error) => {
-
-            console.error(
-              "Fullscreen cleanup failed:",
-              error
-            );
-          }
-        );
+      if (document.fullscreenElement) {
+        document.exitFullscreen()
+          .catch(() => {});
       }
     };
-
   }, []);
 
-  // ========================================
-  // Return Hook Functions
-  // ========================================
-
   return {
-    isStarted,
     isFullscreen,
-    violationCount,
     warning,
     setWarning,
-    startProctoredQuiz,
+    enterFullscreen,
+    resumeFullscreen: enterFullscreen,
     stopProctoring,
-    resumeFullscreen,
-    resetProctoring,
+    flushViolations,
   };
 };
 

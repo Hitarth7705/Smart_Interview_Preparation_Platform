@@ -1,344 +1,491 @@
-// routes/srs.js
-const express = require('express');
-const router = express.Router();
-const SRSCard = require('../models/SRSCard');
-const User = require('../models/User');
-const InterviewQuestion = require('../models/InterviewQuestion');
-const { calculateNextReview, getCardStatus } = require('../utils/srsAlgorithm');
-const auth = require('../middleware/authMiddleware');  // CORRECTED PATH
 
-// 1. CREATE SRS CARD (when user attempts a question)
-router.post('/create-card', auth, async (req, res) => {
+const express = require("express");
+const mongoose = require("mongoose");
+
+const router = express.Router();
+
+const SRSCard = require("../models/SRSCard");
+const InterviewQuestion = require("../models/InterviewQuestion");
+
+const auth = require("../middleware/authMiddleware");
+const authorizeRoles = require("../middleware/authorizeRoles");
+
+const {
+  calculateNextReview,
+} = require("../utils/srsAlgorithm");
+
+const {
+  updateUserSRSStats,
+  getActiveQuestionIds,
+  summarizeCards,
+} = require("../services/srsService");
+
+// ========================================
+// AUTHENTICATION AND AUTHORIZATION
+// ========================================
+
+router.use(auth);
+router.use(authorizeRoles("student"));
+
+const validId = (id) =>
+  typeof id === "string" &&
+  /^[a-fA-F0-9]{24}$/.test(id);
+
+function handleError(res, error) {
+  console.error("SRS error:", error);
+
+  if (error.name === "VersionError") {
+    return res.status(409).json({
+      error: "Card was updated. Please refresh and try again.",
+    });
+  }
+
+  return res.status(500).json({
+    error: "Unable to complete SRS request",
+  });
+}
+
+// ========================================
+// CREATE SRS CARD
+// ========================================
+
+router.post("/create-card", async (req, res) => {
   try {
     const { questionId } = req.body;
     const userId = req.user.id;
 
-    // Check if card already exists
-    let srsCard = await SRSCard.findOne({ userId, questionId });
-
-    if (!srsCard) {
-      const question = await InterviewQuestion.findById(questionId);
-      
-      if (!question) {
-        return res.status(404).json({ error: 'Question not found' });
-      }
-
-      srsCard = new SRSCard({
-        userId,
-        questionId,
-        category: question.category,
-        difficulty: question.difficulty
-      });
-
-      await srsCard.save();
-
-      // Update user SRS stats
-      await User.findByIdAndUpdate(userId, {
-        $inc: { 'srsStats.totalCards': 1, 'srsStats.newCards': 1 }
+    if (!validId(questionId)) {
+      return res.status(400).json({
+        error: "Invalid question ID",
       });
     }
 
-    res.json(srsCard);
+    const question = await InterviewQuestion.findOne({
+      _id: questionId,
+      isActive: { $ne: false },
+    });
+
+    if (!question) {
+      return res.status(404).json({
+        error: "Active question not found",
+      });
+    }
+
+    let card;
+
+    try {
+      card = await SRSCard.findOneAndUpdate(
+        { userId, questionId },
+        {
+          $setOnInsert: {
+            userId,
+            questionId,
+            category: question.category,
+            difficulty: question.difficulty,
+          },
+        },
+        {
+          upsert: true,
+          new: true,
+          setDefaultsOnInsert: true,
+          runValidators: true,
+        }
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+
+      card = await SRSCard.findOne({
+        userId,
+        questionId,
+      });
+
+      if (!card) throw error;
+    }
+
+    await updateUserSRSStats(userId);
+
+    return res.json(card);
+
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    return handleError(res, error);
   }
 });
 
-// 2. SUBMIT ANSWER & UPDATE SRS
-router.post('/submit-review', auth, async (req, res) => {
+// ========================================
+// SHARED REVIEW HANDLER
+// ========================================
+
+async function submitReview(req, res) {
   try {
-    const { cardId, quality, timeSpent, userAnswer } = req.body;
+    const cardId =
+      req.params.cardId || req.body.cardId;
+
+    const {
+      quality,
+      timeSpent = 0,
+      userAnswer = "",
+    } = req.body;
+
     const userId = req.user.id;
 
-    // Validate quality (0-5)
-    if (quality < 0 || quality > 5) {
-      return res.status(400).json({ error: 'Quality must be 0-5' });
+    if (!validId(cardId)) {
+      return res.status(400).json({
+        error: "Invalid card ID",
+      });
     }
 
-    const srsCard = await SRSCard.findById(cardId);
-    
-    if (!srsCard || srsCard.userId.toString() !== userId) {
-      return res.status(404).json({ error: 'Card not found' });
+    if (
+      !Number.isInteger(quality) ||
+      quality < 0 ||
+      quality > 5
+    ) {
+      return res.status(400).json({
+        error: "Quality must be an integer from 0 to 5",
+      });
     }
 
-    // Calculate next review using SM-2
-    const nextReview = calculateNextReview(srsCard, quality);
+    if (
+      typeof timeSpent !== "number" ||
+      !Number.isFinite(timeSpent) ||
+      timeSpent < 0 ||
+      timeSpent > 86400
+    ) {
+      return res.status(400).json({
+        error: "Invalid review duration",
+      });
+    }
 
-    // Update card
-    srsCard.easinessFactor = nextReview.easinessFactor;
-    srsCard.repetitions = nextReview.repetitions;
-    srsCard.interval = nextReview.interval;
-    srsCard.nextReviewDate = nextReview.nextReviewDate;
-    srsCard.quality = quality;
-    srsCard.lastReviewDate = new Date();
-    srsCard.status = quality < 3 ? 'learning' : 'review';
+    if (
+      typeof userAnswer !== "string" ||
+      userAnswer.length > 20000
+    ) {
+      return res.status(400).json({
+        error: "Invalid answer",
+      });
+    }
 
-    // Add review record
-    srsCard.reviews.push({
+    const card = await SRSCard.findOne({
+      _id: cardId,
+      userId,
+    });
+
+    if (!card) {
+      return res.status(404).json({
+        error: "Card not found",
+      });
+    }
+
+    if (
+      card.suspended ||
+      card.status === "suspended"
+    ) {
+      return res.status(409).json({
+        error: "This card is suspended",
+      });
+    }
+
+    const question = await InterviewQuestion.exists({
+      _id: card.questionId,
+      isActive: { $ne: false },
+    });
+
+    if (!question) {
+      return res.status(409).json({
+        error: "This question is no longer available",
+      });
+    }
+
+    if (card.nextReviewDate > new Date()) {
+      return res.status(409).json({
+        error: "This card is not due for revision yet",
+      });
+    }
+
+    const nextReview = calculateNextReview(
+      card,
+      quality
+    );
+
+    card.easinessFactor =
+      nextReview.easinessFactor;
+
+    card.repetitions =
+      nextReview.repetitions;
+
+    card.interval =
+      nextReview.interval;
+
+    card.nextReviewDate =
+      nextReview.nextReviewDate;
+
+    card.quality = quality;
+
+    card.lastReviewDate = new Date();
+
+    card.status =
+      quality < 3 ? "learning" : "review";
+
+    card.reviews.push({
       date: new Date(),
       quality,
       timeSpent,
-      userAnswer
+      userAnswer,
     });
 
-    await srsCard.save();
+    await card.save();
 
-    // Update user stats
     await updateUserSRSStats(userId);
 
-    res.json({
+    return res.json({
       success: true,
-      card: srsCard,
-      nextReviewDate: nextReview.nextReviewDate,
-      message: quality < 3 ? 'Keep practicing!' : 'Great! See you in ' + nextReview.interval + ' days'
+      card,
+      nextReviewDate: card.nextReviewDate,
+      message:
+        quality < 3
+          ? "Keep practicing!"
+          : `Great! See you in ${card.interval} days`,
     });
+
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    return handleError(res, error);
   }
-});
-
-// 2b. COMPATIBILITY ENDPOINT FOR FRONTEND (POST /review/:cardId)
-router.post('/review/:cardId', auth, async (req, res) => {
-  try {
-    const { quality, timeSpent, userAnswer } = req.body;
-    const cardId = req.params.cardId;
-    const userId = req.user.id;
-
-    // Validate quality (0-5)
-    if (quality < 0 || quality > 5) {
-      return res.status(400).json({ error: 'Quality must be 0-5' });
-    }
-
-    const srsCard = await SRSCard.findById(cardId);
-    
-    if (!srsCard || srsCard.userId.toString() !== userId) {
-      return res.status(404).json({ error: 'Card not found' });
-    }
-
-    // Calculate next review using SM-2
-    const nextReview = calculateNextReview(srsCard, quality);
-
-    // Update card
-    srsCard.easinessFactor = nextReview.easinessFactor;
-    srsCard.repetitions = nextReview.repetitions;
-    srsCard.interval = nextReview.interval;
-    srsCard.nextReviewDate = nextReview.nextReviewDate;
-    srsCard.quality = quality;
-    srsCard.lastReviewDate = new Date();
-    srsCard.status = quality < 3 ? 'learning' : 'review';
-
-    // Add review record
-    srsCard.reviews.push({
-      date: new Date(),
-      quality,
-      timeSpent: timeSpent || 0,
-      userAnswer
-    });
-
-    await srsCard.save();
-
-    // Update user stats
-    await updateUserSRSStats(userId);
-
-    res.json({
-      success: true,
-      card: srsCard,
-      nextReviewDate: nextReview.nextReviewDate,
-      message: quality < 3 ? 'Keep practicing!' : 'Great! See you in ' + nextReview.interval + ' days'
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-
-// 3. GET DUE CARDS (cards ready for review today)
-router.get('/due-cards', auth, async (req, res) => {
-  try {
-    const userId = req.user.id;
-
-    const dueCards = await SRSCard.find({
-      userId,
-      nextReviewDate: { $lte: new Date() },
-      suspended: false,
-      status: { $in: ['new', 'learning', 'review'] }
-    })
-      .populate('questionId')
-      .sort({ nextReviewDate: 1 })
-      .limit(50);
-
-    // Get stats
-    const newCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'new', 
-      suspended: false 
-    });
-
-    const learningCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'learning', 
-      suspended: false 
-    });
-
-    const reviewCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'review', 
-      suspended: false 
-    });
-
-    res.json({
-      cards: dueCards,
-      stats: {
-        newCards,
-        learningCards,
-        reviewCards,
-        total: newCards + learningCards + reviewCards
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// 4. GET CARDS BY STATUS
-router.get('/cards-by-status', auth, async (req, res) => {
-  try {
-    const userId = req.user.id;
-
-    const newCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'new', 
-      suspended: false 
-    });
-
-    const learningCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'learning', 
-      suspended: false 
-    });
-
-    const reviewCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'review', 
-      suspended: false 
-    });
-
-    res.json({
-      newCards,
-      learningCards,
-      reviewCards,
-      total: newCards + learningCards + reviewCards
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// 5. GET ALL SRS STATS
-router.get('/stats', auth, async (req, res) => {
-  try {
-    const userId = req.user.id;
-
-    const newCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'new', 
-      suspended: false 
-    });
-
-    const learningCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'learning', 
-      suspended: false 
-    });
-
-    const reviewCards = await SRSCard.countDocuments({ 
-      userId, 
-      status: 'review', 
-      suspended: false 
-    });
-
-    const allCards = await SRSCard.find({ userId });
-    const totalReviews = allCards.reduce((sum, card) => sum + card.reviews.length, 0);
-    
-    const avgEF = allCards.length > 0 
-      ? (allCards.reduce((sum, card) => sum + card.easinessFactor, 0) / allCards.length).toFixed(2)
-      : 2.5;
-
-    res.json({
-      totalCards: allCards.length,
-      newCards,
-      learningCards,
-      reviewCards,
-      totalReviews,
-      averageEasinessFactor: avgEF
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// 6. GET CARD STATISTICS (individual card)
-router.get('/stats/:cardId', auth, async (req, res) => {
-  try {
-    const srsCard = await SRSCard.findById(req.params.cardId);
-
-    if (!srsCard) {
-      return res.status(404).json({ error: 'Card not found' });
-    }
-
-    res.json({
-      repetitions: srsCard.repetitions,
-      easinessFactor: srsCard.easinessFactor,
-      interval: srsCard.interval,
-      nextReviewDate: srsCard.nextReviewDate,
-      lastReviewDate: srsCard.lastReviewDate,
-      reviewHistory: srsCard.reviews,
-      successRate: srsCard.reviews.length > 0 
-        ? (srsCard.reviews.filter(r => r.quality >= 3).length / srsCard.reviews.length * 100).toFixed(2) + '%'
-        : 'No reviews yet'
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// 7. SUSPEND/RESUME CARD
-router.post('/toggle-suspend/:cardId', auth, async (req, res) => {
-  try {
-    const srsCard = await SRSCard.findById(req.params.cardId);
-    
-    if (!srsCard) {
-      return res.status(404).json({ error: 'Card not found' });
-    }
-
-    srsCard.suspended = !srsCard.suspended;
-    await srsCard.save();
-
-    res.json(srsCard);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// Helper function to update user SRS stats
-async function updateUserSRSStats(userId) {
-  const totalCards = await SRSCard.countDocuments({ userId });
-  const newCards = await SRSCard.countDocuments({ userId, status: 'new' });
-  const learningCards = await SRSCard.countDocuments({ userId, status: 'learning' });
-  const reviewCards = await SRSCard.countDocuments({ userId, status: 'review' });
-
-  const allCards = await SRSCard.find({ userId });
-  const avgEF = allCards.length > 0 
-    ? (allCards.reduce((sum, card) => sum + card.easinessFactor, 0) / allCards.length).toFixed(2)
-    : 2.5;
-
-  await User.findByIdAndUpdate(userId, {
-    'srsStats.totalCards': totalCards,
-    'srsStats.newCards': newCards,
-    'srsStats.learningCards': learningCards,
-    'srsStats.reviewCards': reviewCards,
-    'srsStats.averageEasinessFactor': avgEF
-  });
 }
+
+// Preserve both existing frontend endpoints
+
+router.post("/submit-review", submitReview);
+
+router.post("/review/:cardId", submitReview);
+
+// ========================================
+// GET DUE CARDS
+// ========================================
+
+router.get("/due-cards", async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const questionIds =
+      await getActiveQuestionIds();
+
+    const filter = {
+      userId,
+      questionId: { $in: questionIds },
+      suspended: { $ne: true },
+      status: {
+        $in: ["new", "learning", "review"],
+      },
+    };
+
+    const [cards, allCards] = await Promise.all([
+      SRSCard.find({
+        ...filter,
+        nextReviewDate: { $lte: new Date() },
+      })
+        .populate("questionId")
+        .sort({ nextReviewDate: 1 })
+        .limit(50),
+
+      SRSCard.find(filter)
+        .select("status")
+        .lean(),
+    ]);
+
+    const stats = {
+      newCards: allCards.filter(
+        (card) => card.status === "new"
+      ).length,
+
+      learningCards: allCards.filter(
+        (card) => card.status === "learning"
+      ).length,
+
+      reviewCards: allCards.filter(
+        (card) => card.status === "review"
+      ).length,
+
+      total: allCards.length,
+    };
+
+    return res.json({ cards, stats });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+});
+
+// ========================================
+// CARDS BY STATUS
+// ========================================
+
+router.get("/cards-by-status", async (req, res) => {
+  try {
+    const questionIds =
+      await getActiveQuestionIds();
+
+    const cards = await SRSCard.find({
+      userId: req.user.id,
+      questionId: { $in: questionIds },
+      suspended: { $ne: true },
+      status: {
+        $in: ["new", "learning", "review"],
+      },
+    }).lean();
+
+    const stats = summarizeCards(cards);
+
+    return res.json({
+      newCards: stats.newCards,
+      learningCards: stats.learningCards,
+      reviewCards: stats.reviewCards,
+      total: cards.length,
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+});
+
+// ========================================
+// STUDENT SRS STATISTICS
+// ========================================
+
+router.get("/stats", async (req, res) => {
+  try {
+    const questionIds =
+      await getActiveQuestionIds();
+
+    const cards = await SRSCard.find({
+      userId: req.user.id,
+      questionId: { $in: questionIds },
+    }).lean();
+
+    const stats = summarizeCards(cards);
+
+    return res.json({
+      ...stats,
+      averageEasinessFactor:
+        stats.averageEasinessFactor.toFixed(2),
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+});
+
+// ========================================
+// INDIVIDUAL CARD STATISTICS
+// ========================================
+
+router.get("/stats/:cardId", async (req, res) => {
+  try {
+    const { cardId } = req.params;
+
+    if (!validId(cardId)) {
+      return res.status(400).json({
+        error: "Invalid card ID",
+      });
+    }
+
+    const card = await SRSCard.findOne({
+      _id: cardId,
+      userId: req.user.id,
+    });
+
+    if (!card) {
+      return res.status(404).json({
+        error: "Card not found",
+      });
+    }
+
+    const reviews = card.reviews || [];
+
+    const successful = reviews.filter(
+      (review) => review.quality >= 3
+    ).length;
+
+    return res.json({
+      repetitions: card.repetitions,
+      easinessFactor: card.easinessFactor,
+      interval: card.interval,
+      nextReviewDate: card.nextReviewDate,
+      lastReviewDate: card.lastReviewDate,
+      reviewHistory: reviews,
+
+      successRate: reviews.length
+        ? `${(
+            successful / reviews.length * 100
+          ).toFixed(2)}%`
+        : "No reviews yet",
+    });
+
+  } catch (error) {
+    return handleError(res, error);
+  }
+});
+
+// ========================================
+// SUSPEND OR RESUME OWN CARD
+// ========================================
+
+router.post(
+  "/toggle-suspend/:cardId",
+  async (req, res) => {
+    try {
+      const { cardId } = req.params;
+
+      if (!validId(cardId)) {
+        return res.status(400).json({
+          error: "Invalid card ID",
+        });
+      }
+
+      const card = await SRSCard.findOne({
+        _id: cardId,
+        userId: req.user.id,
+      });
+
+      if (!card) {
+        return res.status(404).json({
+          error: "Card not found",
+        });
+      }
+
+      const question =
+        await InterviewQuestion.exists({
+          _id: card.questionId,
+          isActive: { $ne: false },
+        });
+
+      if (!question) {
+        return res.status(409).json({
+          error: "Question is archived or unavailable",
+        });
+      }
+
+      card.suspended = !(
+        card.suspended ||
+        card.status === "suspended"
+      );
+
+      if (card.status === "suspended") {
+        card.status = card.lastReviewDate
+          ? card.quality >= 3
+            ? "review"
+            : "learning"
+          : "new";
+      }
+
+      await card.save();
+
+      await updateUserSRSStats(req.user.id);
+
+      return res.json(card);
+
+    } catch (error) {
+      return handleError(res, error);
+    }
+  }
+);
 
 module.exports = router;

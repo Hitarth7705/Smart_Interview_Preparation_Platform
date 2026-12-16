@@ -1,74 +1,196 @@
 const express = require("express");
-const jwt = require("jsonwebtoken");
-const InterviewQuestion = require("../models/InterviewQuestion");
+
+const InterviewQuestion = require(
+  "../models/InterviewQuestion"
+);
+
 const User = require("../models/User");
+
+const authMiddleware = require(
+  "../middleware/authMiddleware"
+);
+
+const authorizeRoles = require(
+  "../middleware/authorizeRoles"
+);
 
 const router = express.Router();
 
-// Middleware: optionally decode user from token (non-blocking)
-function getUser(req, res, next) {
-  const auth = req.headers.authorization;
-  if (auth && auth.startsWith("Bearer ")) {
+// Protect student learning APIs
+
+router.use(authMiddleware);
+router.use(authorizeRoles("student"));
+
+// ========================================
+// GET ALL ACTIVE QUESTIONS
+// ========================================
+
+router.get("/", async (req, res) => {
+  try {
+    const filter = {
+      isActive: { $ne: false },
+    };
+
+    if (typeof req.query.category === "string") {
+      filter.category = req.query.category;
+    }
+
+    if (typeof req.query.difficulty === "string") {
+      filter.difficulty = req.query.difficulty;
+    }
+
+    if (typeof req.query.tags === "string") {
+      filter.tags = {
+        $in: req.query.tags.split(","),
+      };
+    }
+
+    const questions = await InterviewQuestion
+      .find(filter)
+      .sort({ questionNumber: 1 });
+
+    return res.json({
+      total: questions.length,
+      questions,
+    });
+
+  } catch (error) {
+    console.error("GET QUESTIONS ERROR:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch questions",
+    });
+  }
+});
+
+// ========================================
+// MARK QUESTION AS SEEN
+// ========================================
+
+router.post(
+  "/seen/:questionNumber",
+  async (req, res) => {
     try {
-      req.userId = jwt.verify(auth.slice(7), process.env.JWT_SECRET).id;
-    } catch (_) {}
+      const num = Number(
+        req.params.questionNumber
+      );
+
+      if (!Number.isSafeInteger(num) || num < 1) {
+        return res.status(400).json({
+          message: "Invalid question number",
+        });
+      }
+
+      const exists =
+        await InterviewQuestion.exists({
+          questionNumber: num,
+          isActive: { $ne: false },
+        });
+
+      if (!exists) {
+        return res.status(404).json({
+          message: "Question not found",
+        });
+      }
+
+      await User.findByIdAndUpdate(
+        req.user.id,
+        {
+          $addToSet: {
+            seenQuestions: num,
+          },
+        }
+      );
+
+      return res.json({
+        message: "Marked as seen",
+      });
+
+    } catch (error) {
+      console.error("SEEN QUESTION ERROR:", error);
+
+      return res.status(500).json({
+        message: "Unable to mark question as seen",
+      });
+    }
   }
-  next();
-}
+);
 
-// GET /api/questions — get all questions (with optional filters)
-router.get("/", getUser, async (req, res) => {
+// ========================================
+// GET RANDOM ACTIVE QUESTION
+// ========================================
+
+router.get("/random", async (req, res) => {
   try {
-    const filter = {};
-    if (req.query.category) filter.category = req.query.category;
-    if (req.query.difficulty) filter.difficulty = req.query.difficulty;
-    if (req.query.tags) filter.tags = { $in: req.query.tags.split(",") };
+    const filter = {
+      isActive: { $ne: false },
+    };
 
-    const questions = await InterviewQuestion.find(filter).sort({ questionNumber: 1 });
-    res.json({ total: questions.length, questions });
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    if (typeof req.query.category === "string") {
+      filter.category = req.query.category;
+    }
+
+    if (typeof req.query.difficulty === "string") {
+      filter.difficulty = req.query.difficulty;
+    }
+
+    const [question] =
+      await InterviewQuestion.aggregate([
+        { $match: filter },
+        { $sample: { size: 1 } },
+      ]);
+
+    if (!question) {
+      return res.status(404).json({
+        message: "No questions found",
+      });
+    }
+
+    return res.json(question);
+
+  } catch (error) {
+    console.error("RANDOM QUESTION ERROR:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch random question",
+    });
   }
 });
 
-// POST /api/questions/seen/:questionNumber — mark a question as seen
-router.post("/seen/:questionNumber", getUser, async (req, res) => {
+// ========================================
+// GET QUESTION BY QUESTION NUMBER
+// ========================================
+
+router.get("/:id", async (req, res) => {
   try {
-    if (!req.userId) return res.status(401).json({ message: "Login required" });
-    const num = Number(req.params.questionNumber);
-    await User.findByIdAndUpdate(req.userId, { $addToSet: { seenQuestions: num } });
-    res.json({ message: "Marked as seen" });
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
-  }
-});
+    const number = Number(req.params.id);
 
-// GET /api/questions/random — get a random question (optional category filter)
-router.get("/random", getUser, async (req, res) => {
-  try {
-    const filter = {};
-    if (req.query.category) filter.category = req.query.category;
-    if (req.query.difficulty) filter.difficulty = req.query.difficulty;
+    if (!Number.isSafeInteger(number) || number < 1) {
+      return res.status(400).json({
+        message: "Invalid question number",
+      });
+    }
 
-    const count = await InterviewQuestion.countDocuments(filter);
-    if (count === 0) return res.status(404).json({ message: "No questions found" });
+    const question =
+      await InterviewQuestion.findOne({
+        questionNumber: number,
+        isActive: { $ne: false },
+      });
 
-    const random = Math.floor(Math.random() * count);
-    const question = await InterviewQuestion.findOne(filter).skip(random);
-    res.json(question);
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
-  }
-});
+    if (!question) {
+      return res.status(404).json({
+        message: "Question not found",
+      });
+    }
 
-// GET /api/questions/:id — get a single question by questionNumber
-router.get("/:id", getUser, async (req, res) => {
-  try {
-    const question = await InterviewQuestion.findOne({ questionNumber: req.params.id });
-    if (!question) return res.status(404).json({ message: "Question not found" });
-    res.json(question);
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    return res.json(question);
+
+  } catch (error) {
+    console.error("GET QUESTION ERROR:", error);
+
+    return res.status(500).json({
+      message: "Unable to fetch question",
+    });
   }
 });
 

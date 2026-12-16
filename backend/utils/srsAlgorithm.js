@@ -1,80 +1,98 @@
-// utils/srsAlgorithm.js
 
-/**
- * SuperMemo SM-2 Algorithm
- * quality: 0-5 scale
- *   5 = perfect response
- *   4 = correct with serious difficulty
- *   3 = correct after some difficulty
- *   2 = incorrect, but correct answer remembered
- *   1 = incorrect, correct answer known
- *   0 = complete blackout, wrong answer
- */
+// Customized SM-2 spaced repetition algorithm
+
+const MAX_INTERVAL_DAYS = 3650;
 
 function calculateNextReview(srsCard, quality) {
-  let { easinessFactor, repetitions, interval } = srsCard;
-
-  // Validate quality input
-  if (quality < 0 || quality > 5) {
-    throw new Error('Quality must be between 0-5');
+  if (
+    !Number.isInteger(quality) ||
+    quality < 0 ||
+    quality > 5
+  ) {
+    throw new Error(
+      "Quality must be an integer between 0 and 5"
+    );
   }
 
-  // Step 1: Update easiness factor
+  let {
+    easinessFactor = 2.5,
+    repetitions = 0,
+    interval = 1,
+  } = srsCard;
+
+  // Calculate the updated easiness factor
+
   easinessFactor = Math.max(
     1.3,
-    easinessFactor + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))
+    easinessFactor +
+      (
+        0.1 -
+        (5 - quality) *
+          (0.08 + (5 - quality) * 0.02)
+      )
   );
 
-  // Step 2: Determine if answer was successful (quality >= 3)
+  // Calculate revision interval
+
   if (quality < 3) {
-    // Failed - reset
     repetitions = 0;
     interval = 1;
+
   } else {
-    // Successful
-    repetitions++;
-    
+    repetitions += 1;
+
     if (repetitions === 1) {
-      interval = 1;  // 1 day
+      interval = 1;
+
     } else if (repetitions === 2) {
-      interval = 3;  // 3 days
+      interval = 3;
+
     } else {
-      // interval = previous_interval * easinessFactor
-      interval = Math.round(interval * easinessFactor);
+      interval = Math.round(
+        interval * easinessFactor
+      );
     }
   }
 
-  // Step 3: Calculate next review date
-  const nextReviewDate = new Date();
-  nextReviewDate.setDate(nextReviewDate.getDate() + interval);
+  interval = Math.min(
+    MAX_INTERVAL_DAYS,
+    Math.max(1, interval)
+  );
+
+  const nextReviewDate = new Date(
+    Date.now() +
+    interval * 24 * 60 * 60 * 1000
+  );
 
   return {
-    easinessFactor: parseFloat(easinessFactor.toFixed(2)),
+    easinessFactor: Number(
+      easinessFactor.toFixed(2)
+    ),
+
     repetitions,
     interval,
     nextReviewDate,
-    quality
+    quality,
   };
 }
 
-/**
- * Determine card status based on last review and quality
- */
-function getCardStatus(srsCard) {
-  const { repetitions, quality, lastReviewDate } = srsCard;
-
-  if (repetitions === 0) {
-    return 'new';
+function getCardStatus(card) {
+  if (card.suspended) {
+    return "suspended";
   }
 
-  if (quality < 3) {
-    return 'learning'; // Failed, needs relearning
+  if (!card.lastReviewDate) {
+    return "new";
   }
 
-  return 'review'; // Ready for review
+  if (card.quality < 3) {
+    return "learning";
+  }
+
+  return "review";
 }
 
 module.exports = {
   calculateNextReview,
-  getCardStatus
+  getCardStatus,
 };

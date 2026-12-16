@@ -1,0 +1,18 @@
+[
+  {
+    "dsaNumber": 10001,
+    "title": "Find Maximum Element",
+    "problem": "Given a non-empty array of integers, find the maximum element in the array.",
+    "approach": "Initialize the maximum value with the first element. Traverse the remaining elements and update the maximum whenever a larger element is found.",
+    "solution": "function findMax(arr) {\n  let max = arr[0];\n  for (let i = 1; i < arr.length; i++) {\n    if (arr[i] > max) {\n      max = arr[i];\n    }\n  }\n  return max;\n}",
+    "topic": "Arrays",
+    "difficulty": "Easy",
+    "timeComplexity": "O(n)",
+    "spaceComplexity": "O(1)",
+    "tags": [
+      "arrays",
+      "iteration",
+      "maximum"
+    ]
+  }
+]

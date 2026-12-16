@@ -1,69 +1,191 @@
+
 const mongoose = require("mongoose");
+
+const reviewSchema = new mongoose.Schema({
+  date: {
+    type: Date,
+    default: Date.now,
+  },
+
+  quality: {
+    type: Number,
+    required: true,
+    min: 0,
+    max: 5,
+    validate: Number.isInteger,
+  },
+
+  timeSpent: {
+    type: Number,
+    default: 0,
+    min: 0,
+    max: 86400,
+  },
+
+  userAnswer: {
+    type: String,
+    default: "",
+    maxlength: 20000,
+  },
+});
 
 const srsCardSchema = new mongoose.Schema(
   {
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true
+      required: true,
+      immutable: true,
     },
+
     questionId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "InterviewQuestion",
-      required: true
+      required: true,
+      immutable: true,
     },
-    category: String,
-    difficulty: String, // 'easy', 'medium', 'hard'
 
-    // SRS-specific fields
+    category: {
+      type: String,
+      default: "",
+    },
+
+    difficulty: {
+      type: String,
+      default: "",
+    },
+
     interval: {
       type: Number,
-      default: 1 // days until next review
-    },
-    easinessFactor: {
-      type: Number,
-      default: 2.5 // SuperMemo formula
-    },
-    repetitions: {
-      type: Number,
-      default: 0 // how many times reviewed
-    },
-    nextReviewDate: {
-      type: Date,
-      default: Date.now // when to show again
-    },
-    lastReviewDate: {
-      type: Date,
-      default: null
+      default: 1,
+      min: 1,
     },
 
-    // Tracking performance
+    easinessFactor: {
+      type: Number,
+      default: 2.5,
+      min: 1.3,
+    },
+
+    repetitions: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    nextReviewDate: {
+      type: Date,
+      default: Date.now,
+    },
+
+    lastReviewDate: {
+      type: Date,
+      default: null,
+    },
+
     quality: {
       type: Number,
-      default: 0 // 0-5: how well user knows it
+      default: 0,
+      min: 0,
+      max: 5,
+      validate: Number.isInteger,
     },
-    reviews: [
-      {
-        date: Date,
-        quality: Number, // 0-5 score
-        timeSpent: Number, // seconds
-        userAnswer: String
-      }
-    ],
+
+    reviews: {
+      type: [reviewSchema],
+      default: [],
+    },
 
     status: {
       type: String,
-      enum: ["new", "learning", "review", "suspended"],
-      default: "new"
+      enum: [
+        "new",
+        "learning",
+        "review",
+        "suspended",
+      ],
+      default: "new",
     },
+
     suspended: {
       type: Boolean,
-      default: false
+      default: false,
     },
-    createdAt: { type: Date, default: Date.now },
-    updatedAt: { type: Date, default: Date.now }
+
+    resetCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    lastResetAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastAdminAction: {
+      action: {
+        type: String,
+        enum: ["suspend", "resume", "reset"],
+      },
+
+      performedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+
+      performedAt: Date,
+
+      reason: {
+        type: String,
+        maxlength: 1000,
+      },
+    },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    optimisticConcurrency: true,
+  }
 );
 
-module.exports = mongoose.model("SRSCard", srsCardSchema);
+// Prevent duplicate cards for the same student/question
+
+srsCardSchema.index(
+  {
+    userId: 1,
+    questionId: 1,
+  },
+  {
+    unique: true,
+    name: "unique_student_question",
+  }
+);
+
+// Efficient student revision queries
+
+srsCardSchema.index({
+  userId: 1,
+  suspended: 1,
+  nextReviewDate: 1,
+});
+
+// Administrative analytics
+
+srsCardSchema.index({
+  status: 1,
+  nextReviewDate: 1,
+});
+
+srsCardSchema.index({
+  category: 1,
+  difficulty: 1,
+});
+
+srsCardSchema.index({
+  questionId: 1,
+});
+
+module.exports = mongoose.model(
+  "SRSCard",
+  srsCardSchema
+);

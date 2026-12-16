@@ -5,7 +5,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const OtpToken = require("../models/OtpToken");
 const { sendOTPEmail } = require("../utils/mailer");
-
+const authMiddleware = require("../middleware/authMiddleware");
 const router = express.Router();
 
 // ── OTP helpers ───────────────────────────────────────────
@@ -58,55 +58,151 @@ const checkOtp = async (email, otp) => {
 
   return { ok: true };
 };
-
 // ── REGISTER ──────────────────────────────────────────────
 router.post("/register", async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password)
-      return res.status(400).json({ message: "All fields are required" });
+    // Validate required fields
+    if (
+      typeof name !== "string" ||
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !name.trim() ||
+      !email.trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        message: "All fields are required",
+      });
+    }
 
+    // Validate password length
+    if (password.length < 6) {
+      return res.status(400).json({
+        message: "Password must be at least 6 characters",
+      });
+    }
+
+    // Check existing account
     const existing = await User.findOne({ email });
-    if (existing)
-      return res.status(400).json({ message: "Email already registered" });
 
+    if (existing) {
+      return res.status(400).json({
+        message: "Email already registered",
+      });
+    }
+
+    // Hash password
     const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, password: hashed });
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    // Public registration creates student accounts only
+    const user = await User.create({
+      name: name.trim(),
+      email,
+      password: hashed,
+      role: "student",
+    });
 
-    res.status(201).json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    // Generate JWT token
+    const token = jwt.sign(
+      { id: user._id },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    return res.status(201).json({
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+
   } catch (err) {
-    res.status(500).json({ message: "Server error", error: err.message });
+    console.error("REGISTER ERROR:", err.message);
+
+    if (err.code === 11000) {
+      return res.status(400).json({
+        message: "Email already registered",
+      });
+    }
+
+    return res.status(500).json({
+      message: "Server error",
+    });
   }
 });
-
 // ── LOGIN ─────────────────────────────────────────────────
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body;
+    console.log("Request method:", req.method);
+console.log("Content-Type:", req.headers["content-type"]);
+console.log("Body received:", Boolean(req.body));
 
-    if (!email || !password)
-      return res.status(400).json({ message: "Email and password required" });
+    const { email, password } = req.body || {};
 
+    // Validate input
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email ||
+      !password
+    ) {
+      return res.status(400).json({
+        message: "Email and password required",
+      });
+    }
+
+    // Find user
     const user = await User.findOne({ email });
-    if (!user)
-      return res.status(401).json({ message: "Invalid email or password" });
 
-    const match = await bcrypt.compare(password, user.password);
-    if (!match)
-      return res.status(401).json({ message: "Invalid email or password" });
+    if (!user) {
+      return res.status(401).json({
+        message: "Invalid email or password",
+      });
+    }
 
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    // Verify password
+    const match = await bcrypt.compare(
+      password,
+      user.password
+    );
 
-    res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    if (!match) {
+      return res.status(401).json({
+        message: "Invalid email or password",
+      });
+    }
+
+    // Generate JWT token
+    const token = jwt.sign(
+      { id: user._id },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    // Return user details including role
+    return res.json({
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role || "student",
+      },
+    });
+
   } catch (err) {
-      console.error("REGISTER ERROR:", err); // add this line
-    res.status(500).json({ message: "Server error", error: err.message });
+    console.error("LOGIN ERROR:", err.message);
+
+    return res.status(500).json({
+      message: "Server error",
+    });
   }
 });
-
 // ── FORGOT PASSWORD - Send OTP ─────────────────────────────
 router.post("/forgot-password", async (req, res) => {
   try {
@@ -188,5 +284,17 @@ router.post("/reset-password", async (req, res) => {
     res.status(500).json({ message: "Server error", error: err.message });
   }
 });
+// ── GET CURRENT AUTHENTICATED USER ──────────────────────
 
+router.get("/me", authMiddleware, (req, res) => {
+  return res.status(200).json({
+    success: true,
+    user: {
+      id: req.user.id,
+      name: req.user.name,
+      email: req.user.email,
+      role: req.user.role,
+    },
+  });
+});
 module.exports = router;

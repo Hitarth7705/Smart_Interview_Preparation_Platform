@@ -1,0 +1,38 @@
+[
+  {
+    "questionNumber": 10001,
+    "question": "What is the purpose of useMemo in React?",
+    "answer": "useMemo is a React Hook that caches a calculated value between renders until its dependencies change.",
+    "category": "React",
+    "difficulty": "Medium",
+    "tags": [
+      "react",
+      "hooks",
+      "optimization"
+    ]
+  },
+  {
+    "questionNumber": 10002,
+    "question": "What is middleware in Express.js?",
+    "answer": "Middleware is a function that has access to the request object, response object and the next function in the request-response cycle.",
+    "category": "Node.js",
+    "difficulty": "Easy",
+    "tags": [
+      "express",
+      "middleware",
+      "backend"
+    ]
+  },
+  {
+    "questionNumber": 10003,
+    "question": "What is the MongoDB aggregation pipeline?",
+    "answer": "The aggregation pipeline processes documents through multiple stages to filter, transform, group and calculate data.",
+    "category": "Database",
+    "difficulty": "Medium",
+    "tags": [
+      "mongodb",
+      "aggregation",
+      "database"
+    ]
+  }
+]

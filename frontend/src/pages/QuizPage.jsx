@@ -2,1714 +2,1419 @@ import React, {
   useState,
   useEffect,
   useRef,
+  useCallback,
 } from "react";
-
-import { motion, useReducedMotion } from "framer-motion";
+import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
 
 import {
   ShieldCheck,
   ShieldAlert,
-  Maximize,
-  Monitor,
-  AlertTriangle,
+  Clock,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   XCircle,
-  Circle,
   RotateCcw,
   BookOpen,
-  ClipboardList,
-  Info,
   Trophy,
   LoaderCircle,
-  X,
+  Maximize,
+  AlertTriangle,
+  Target,
+  ListChecks,
+  History,
 } from "lucide-react";
 
 import LearningLayout from "../components/LearningLayout";
+
 import useQuizProctoring from "../hooks/useQuizProctoring";
 
-import API_BASE from "../config";
+import {
+  getQuizCategories,
+  getActiveQuiz,
+  startQuiz,
+  saveQuizAnswer,
+  submitQuiz,
+  getQuizSession,
+} from "../services/quizService";
 
-import "../styles/QuizPage.css";
+import "../styles/SecureQuiz.css";
 
 // ========================================
-// MCQ Quiz Page
+// FORMAT TIMER
+// ========================================
+
+function formatTime(seconds) {
+  const value = Math.max(
+    0,
+    Math.floor(seconds)
+  );
+
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor(
+    (value % 3600) / 60
+  );
+
+  const remaining = value % 60;
+
+  return [
+    ...(hours > 0
+      ? [String(hours).padStart(2, "0")]
+      : []),
+    String(minutes).padStart(2, "0"),
+    String(remaining).padStart(2, "0"),
+  ].join(":");
+}
+
+// ========================================
+// QUIZ PAGE
 // ========================================
 
 const QuizPage = () => {
-  const reduceMotion = useReducedMotion();
+  const [stage, setStage] =
+    useState("loading");
 
-  const [questions, setQuestions] = useState([]);
-  const [currentQuestionIndex, setCurrentQuestionIndex] =
-    useState(0);
+  const [categories, setCategories] =
+    useState({});
 
-  const [selectedAnswer, setSelectedAnswer] =
+  const [category, setCategory] =
+    useState("all");
+
+  const [difficulty, setDifficulty] =
+    useState("all");
+
+  const [questionCount, setQuestionCount] =
+    useState(10);
+
+  const [durationMinutes, setDurationMinutes] =
+    useState(15);
+
+  const [session, setSession] =
     useState(null);
 
-  const [loading, setLoading] = useState(true);
+  const [answers, setAnswers] =
+    useState({});
 
-  const [category, setCategory] = useState("All");
-  const [categories, setCategories] = useState({});
-  const [difficulty, setDifficulty] = useState("All");
+  const [currentIndex, setCurrentIndex] =
+    useState(0);
 
-  const [metadataReady, setMetadataReady] =
+  const [remainingSeconds, setRemainingSeconds] =
+    useState(0);
+
+  const [violations, setViolations] =
+    useState(0);
+
+  const [result, setResult] =
+    useState(null);
+
+  const [busy, setBusy] =
     useState(false);
 
-  const [answers, setAnswers] = useState({});
+  const [error, setError] =
+    useState("");
 
-  const [quizCompleted, setQuizCompleted] =
+  const [notice, setNotice] =
+    useState("");
+
+  const [reloadKey, setReloadKey] =
+    useState(0);
+
+  const [submitRetry, setSubmitRetry] =
     useState(false);
 
-  const [submitting, setSubmitting] = useState(false);
-  const [starting, setStarting] = useState(false);
-
-  const [error, setError] = useState("");
-  const [actionError, setActionError] = useState("");
-
-  const [proctoringEnded, setProctoringEnded] =
-    useState(false);
-
-  const [reloadKey, setReloadKey] = useState(0);
-
-  const submissionRef = useRef(false);
+  const deadlineRef = useRef(0);
+  const busyRef = useRef(false);
   const endedRef = useRef(false);
-  const pendingSubmissionRef = useRef(null);
-
-  const userId = localStorage.getItem("userId");
-
-  // ========================================
-  // Automatic Quiz Termination
-  // ========================================
-
-  const handleMaximumViolations = async () => {
-    if (endedRef.current) return;
-
-    endedRef.current = true;
-
-    setProctoringEnded(true);
-    setActionError("");
-
-    await stopProctoring();
-
-    // Allow an already-running answer submission
-    // to finish before displaying the result.
-
-    if (pendingSubmissionRef.current) {
-      await pendingSubmissionRef.current;
-    }
-
-    setQuizCompleted(true);
-
-    window.scrollTo({
-      top: 0,
-      behavior: "auto",
-    });
-  };
+  const stopRef = useRef(null);
+  const timerTriggeredRef = useRef(false);
 
   // ========================================
-  // Quiz Proctoring Hook
+  // DISPLAY FINAL RESULT
+  // ========================================
+
+  const completeQuiz = useCallback(
+    (quizResult) => {
+      if (!quizResult) return;
+
+      endedRef.current = true;
+
+      setResult(quizResult);
+      setStage("result");
+      setError("");
+      setNotice("");
+      setSubmitRetry(false);
+
+      stopRef.current?.();
+
+      window.scrollTo({
+        top: 0,
+        behavior: "auto",
+      });
+    },
+    []
+  );
+
+  // ========================================
+  // PROCTORING
   // ========================================
 
   const {
-    isStarted,
     isFullscreen,
-    violationCount,
     warning,
-    setWarning,
-    startProctoredQuiz,
+    enterFullscreen,
     stopProctoring,
-    resumeFullscreen,
-    resetProctoring,
+    flushViolations,
   } = useQuizProctoring({
-    maxViolations: 3,
-    onMaxViolations: handleMaximumViolations,
+    sessionId: session?._id,
+
+    enabled: stage === "active",
+
+    onViolation: (response) => {
+      setViolations(
+        response.totalViolations
+      );
+
+      setNotice(
+        `Warning: ${response.totalViolations} ` +
+        `of ${response.violationLimit} violations.`
+      );
+    },
+
+    onCompleted: completeQuiz,
+
+    onError: setError,
   });
 
+  useEffect(() => {
+    stopRef.current = stopProctoring;
+  }, [stopProctoring]);
+
   // ========================================
-  // Fetch Categories
+// LOAD SERVER SESSION
+// ========================================
+
+const applySession = useCallback((quiz) => {
+  if (!quiz || !quiz._id) {
+    throw new Error("Invalid quiz session received.");
+  }
+
+  endedRef.current = false;
+  timerTriggeredRef.current = false;
+
+  setSession(quiz);
+  setCurrentIndex(0);
+
+  // Restore previously saved answers
+  const savedAnswers = {};
+
+  const existingAnswers = Array.isArray(quiz.answers)
+    ? quiz.answers
+    : [];
+
+  existingAnswers.forEach((answer) => {
+    if (
+      answer.selectedAnswerIndex !== null &&
+      answer.selectedAnswerIndex !== undefined
+    ) {
+      savedAnswers[answer.questionId] =
+        answer.selectedAnswerIndex;
+    }
+  });
+
+  setAnswers(savedAnswers);
+
+  // Restore violation count
+  setViolations(
+    quiz.proctoring?.totalViolations ?? 0
+  );
+
+  // Restore remaining time
+  const serverTime = new Date(
+    quiz.serverTime
+  ).getTime();
+
+  const expiresAt = new Date(
+    quiz.expiresAt
+  ).getTime();
+
+  let remaining;
+
+  if (
+    Number.isFinite(serverTime) &&
+    Number.isFinite(expiresAt)
+  ) {
+    remaining = expiresAt - serverTime;
+  } else if (
+    Number.isFinite(quiz.remainingSeconds)
+  ) {
+    remaining = quiz.remainingSeconds * 1000;
+  } else if (Number.isFinite(expiresAt)) {
+    remaining = expiresAt - Date.now();
+  } else {
+    throw new Error(
+      "Quiz expiration time is missing."
+    );
+  }
+
+  remaining = Math.max(0, remaining);
+
+  deadlineRef.current =
+    performance.now() + remaining;
+
+  setRemainingSeconds(
+    Math.ceil(remaining / 1000)
+  );
+
+  setSubmitRetry(false);
+}, []);
+
+  // ========================================
+  // INITIAL PAGE LOAD
   // ========================================
 
   useEffect(() => {
     let cancelled = false;
 
-    fetch(`${API_BASE}/api/mcq/meta/categories`)
-      .then((response) => response.json())
-      .then((data) => {
-        if (!cancelled && data.success) {
-          setCategories(data.categories || {});
-        }
-      })
-      .catch((err) => {
-        console.error(
-          "Error fetching categories:",
-          err
-        );
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setMetadataReady(true);
-        }
-      });
+    const initialize = async () => {
+      setStage("loading");
+      setError("");
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // ========================================
-  // Fetch Questions
-  // ========================================
-
-  useEffect(() => {
-    if (!metadataReady) return;
-
-    let cancelled = false;
-
-    const controller = new AbortController();
-
-    setLoading(true);
-    setError("");
-    setActionError("");
-
-    let endpoint = `${API_BASE}/api/mcq/all`;
-
-    if (category !== "All") {
-      endpoint =
-        `${API_BASE}/api/mcq/category/` +
-        encodeURIComponent(category);
-    }
-
-    if (difficulty !== "All") {
-      endpoint =
-        `${API_BASE}/api/mcq/difficulty/` +
-        encodeURIComponent(difficulty);
-    }
-
-    fetch(endpoint, {
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-          throw new Error(
-            data.message ||
-              "Unable to load quiz questions."
-          );
-        }
-
-        return data;
-      })
-      .then((data) => {
+      try {
+        const [metadata, active] =
+          await Promise.all([
+            getQuizCategories(),
+            getActiveQuiz(),
+          ]);
+console.log("MCQ Categories:", metadata);
+console.log("Active Quiz Response:", active);
+console.log("Quiz Object:", active.quiz);
         if (cancelled) return;
 
-        let filteredQuestions = Array.isArray(data.data)
-          ? data.data
-          : [];
-
-        // Apply both filters when selected.
-
-        if (category !== "All") {
-          filteredQuestions = filteredQuestions.filter(
-            (question) =>
-              String(question.category).toLowerCase() ===
-              category.toLowerCase()
-          );
-        }
-
-        if (difficulty !== "All") {
-          filteredQuestions = filteredQuestions.filter(
-            (question) =>
-              String(question.difficulty).toLowerCase() ===
-              difficulty.toLowerCase()
-          );
-        }
-
-        setQuestions(filteredQuestions);
-
-        setCurrentQuestionIndex(0);
-        setSelectedAnswer(null);
-        setAnswers({});
-        setQuizCompleted(false);
-        setProctoringEnded(false);
-
-        endedRef.current = false;
-      })
-      .catch((err) => {
-        if (cancelled || err.name === "AbortError") {
-          return;
-        }
-
-        setQuestions([]);
-
-        setError(
-          err.message ||
-            "Unable to load questions."
+        setCategories(
+          metadata.categories || {}
         );
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
+
+        if (active.hasActiveQuiz) {
+          applySession(active.quiz);
+          setStage("resume");
+        } else {
+          setStage("setup");
         }
-      });
+
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message);
+          setStage("error");
+        }
+      }
+    };
+
+    initialize();
 
     return () => {
       cancelled = true;
-      controller.abort();
     };
-  }, [
-    category,
-    difficulty,
-    metadataReady,
-    reloadKey,
-  ]);
+  }, [applySession, reloadKey]);
 
   // ========================================
-  // Start Quiz
+  // START QUIZ
   // ========================================
 
-  const handleStartQuiz = async () => {
-    if (
-      starting ||
-      loading ||
-      questions.length === 0
-    ) {
-      return;
-    }
+  const handleStart = async () => {
+    if (busyRef.current) return;
 
-    setStarting(true);
-    setActionError("");
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
 
     try {
-      endedRef.current = false;
+      // Fullscreen must be requested directly
+      // from a user interaction.
 
-      setProctoringEnded(false);
+      const fullscreen =
+        await enterFullscreen();
 
-      await startProctoredQuiz();
+      if (!fullscreen) {
+        throw new Error(
+          "Fullscreen is required to start."
+        );
+      }
+
+      const response = await startQuiz({
+        category,
+        difficulty,
+        questionCount:
+          Number(questionCount),
+        durationMinutes:
+          Number(durationMinutes),
+      });
+
+      applySession(response.quiz);
+
+      setStage(
+        document.fullscreenElement
+          ? "active"
+          : "resume"
+      );
+
+    } catch (err) {
+      setError(err.message);
+      await stopProctoring();
 
     } finally {
-      setStarting(false);
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
   // ========================================
-  // Handle Answer Selection
+  // RESUME QUIZ
   // ========================================
 
-  const handleAnswerSelect = (index) => {
-    if (
-      !isStarted ||
-      !isFullscreen ||
-      endedRef.current ||
-      answers[currentQuestionIndex] ||
-      submissionRef.current
-    ) {
-      return;
-    }
+  const handleResume = async () => {
+    if (!session || busyRef.current) return;
 
-    setSelectedAnswer(index);
-    setActionError("");
-  };
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
 
-  // ========================================
-  // Submit Individual Answer
-  // ========================================
+    try {
+      const fullscreen =
+        await enterFullscreen();
 
-  const handleSubmitAnswer = async () => {
-    if (
-      !isStarted ||
-      !isFullscreen ||
-      endedRef.current ||
-      submissionRef.current ||
-      answers[currentQuestionIndex]
-    ) {
-      return;
-    }
+      if (!fullscreen) {
+        throw new Error(
+          "Fullscreen is required."
+        );
+      }
 
-    if (selectedAnswer === null) {
-      setActionError(
-        "Please select an answer first."
+      const response =
+        await getQuizSession(session._id);
+
+      if (response.completed) {
+        completeQuiz(response.result);
+        return;
+      }
+
+      applySession(response.quiz);
+
+      setStage(
+        document.fullscreenElement
+          ? "active"
+          : "resume"
       );
 
-      return;
+    } catch (err) {
+      setError(err.message);
+      await stopProctoring();
+
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
+  };
 
-    const questionIndex = currentQuestionIndex;
-    const answerIndex = selectedAnswer;
-    const currentQuestion = questions[questionIndex];
+  // ========================================
+  // SUBMIT QUIZ
+  // ========================================
 
-    if (!currentQuestion) return;
+  const handleSubmit = useCallback(
+    async (automatic = false) => {
+      if (
+        !session ||
+        endedRef.current ||
+        busyRef.current
+      ) {
+        return;
+      }
 
-    submissionRef.current = true;
+      if (
+        !automatic &&
+        !window.confirm(
+          "Are you sure you want to submit?"
+        )
+      ) {
+        return;
+      }
 
-    setSubmitting(true);
-    setActionError("");
+      busyRef.current = true;
+      setBusy(true);
+      setError("");
+      setSubmitRetry(false);
 
-    const submission = (async () => {
       try {
-        const token = localStorage.getItem("token");
+        await flushViolations();
 
-        const response = await fetch(
-          `${API_BASE}/api/mcq/submit-answer/${currentQuestion.questionId}`,
-          {
-            method: "POST",
+        if (endedRef.current) return;
 
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
+        const response =
+          await submitQuiz(session._id);
 
-            body: JSON.stringify({
-              selectedAnswerIndex: answerIndex,
-              userId,
-            }),
-          }
-        );
-
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-          throw new Error(
-            data.message ||
-              "Failed to submit answer."
-          );
-        }
-
-        // Store answer without revealing correctness.
-
-        setAnswers((previous) => ({
-          ...previous,
-
-          [questionIndex]: {
-            selectedAnswerIndex: answerIndex,
-
-            isCorrect: data.isCorrect,
-
-            userSelected: getOptionText(
-              currentQuestion.options[answerIndex]
-            ),
-
-            correctAnswer: getOptionText(
-              currentQuestion.options[
-                currentQuestion.correctAnswerIndex
-              ]
-            ),
-
-            explanation:
-              currentQuestion.explanation,
-          },
-        }));
+        completeQuiz(response.result);
 
       } catch (err) {
-        console.error(
-          "Error submitting answer:",
-          err
-        );
-
-        if (!endedRef.current) {
-          setActionError(
-            err.message ||
-              "Error submitting answer. Try again."
-          );
-        }
+        setError(err.message);
+        setSubmitRetry(true);
 
       } finally {
-        submissionRef.current = false;
-
-        setSubmitting(false);
+        busyRef.current = false;
+        setBusy(false);
       }
-    })();
-
-    pendingSubmissionRef.current = submission;
-
-    await submission;
-
-    pendingSubmissionRef.current = null;
-  };
+    },
+    [
+      session,
+      flushViolations,
+      completeQuiz,
+    ]
+  );
 
   // ========================================
-  // Question Navigation
+  // SERVER-SYNCHRONIZED TIMER
   // ========================================
 
-  const handleNextQuestion = () => {
+  useEffect(() => {
     if (
-      endedRef.current ||
-      !isFullscreen ||
-      submitting ||
-      !answers[currentQuestionIndex]
+      stage !== "active" &&
+      stage !== "resume"
     ) {
       return;
     }
 
-    if (
-      currentQuestionIndex <
-      questions.length - 1
-    ) {
-      const nextIndex = currentQuestionIndex + 1;
-
-      setCurrentQuestionIndex(nextIndex);
-
-      setSelectedAnswer(
-        answers[nextIndex]?.selectedAnswerIndex ??
-          null
+    const tick = () => {
+      const seconds = Math.max(
+        0,
+        Math.ceil(
+          (deadlineRef.current -
+            performance.now()) / 1000
+        )
       );
 
-      setActionError("");
-    }
-  };
+      setRemainingSeconds(seconds);
 
-  const handlePreviousQuestion = () => {
-    if (
-      endedRef.current ||
-      !isFullscreen ||
-      submitting ||
-      currentQuestionIndex === 0
-    ) {
-      return;
-    }
+      if (
+        seconds === 0 &&
+        !endedRef.current &&
+        !busyRef.current &&
+        !timerTriggeredRef.current
+      ) {
+        timerTriggeredRef.current = true;
+        handleSubmit(true);
+      }
+    };
 
-    const previousIndex = currentQuestionIndex - 1;
+    tick();
 
-    setCurrentQuestionIndex(previousIndex);
-
-    setSelectedAnswer(
-      answers[previousIndex]?.selectedAnswerIndex ??
-        null
+    const interval = setInterval(
+      tick,
+      250
     );
 
-    setActionError("");
-  };
+    return () => clearInterval(interval);
+  }, [stage, handleSubmit]);
 
   // ========================================
-  // Finish Quiz
+  // SAVE ANSWER
   // ========================================
 
-  const handleFinishQuiz = async () => {
+  const handleAnswer = async (
+    questionId,
+    selectedAnswerIndex
+  ) => {
     if (
+      !session ||
+      busyRef.current ||
       endedRef.current ||
-      submitting ||
+      remainingSeconds === 0 ||
       !isFullscreen
     ) {
       return;
     }
 
-    if (
-      Object.keys(answers).length !== questions.length
-    ) {
-      setActionError(
-        "Please answer all questions before finishing."
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+
+    try {
+      const response = await saveQuizAnswer(
+        session._id,
+        questionId,
+        selectedAnswerIndex
       );
 
-      return;
+      if (response.completed) {
+        completeQuiz(response.result);
+        return;
+      }
+
+      if (endedRef.current) return;
+
+      setAnswers((previous) => {
+        const updated = { ...previous };
+
+        if (selectedAnswerIndex === null) {
+          delete updated[questionId];
+        } else {
+          updated[questionId] =
+            selectedAnswerIndex;
+        }
+
+        return updated;
+      });
+
+      setNotice("Answer saved successfully.");
+
+    } catch (err) {
+      setError(err.message);
+
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-
-    endedRef.current = true;
-
-    await stopProctoring();
-
-    setQuizCompleted(true);
-
-    window.scrollTo({
-      top: 0,
-      behavior: reduceMotion ? "auto" : "smooth",
-    });
   };
 
   // ========================================
-  // Reset Quiz
+  // RESET PAGE
   // ========================================
 
-  const resetQuiz = async () => {
-    if (submissionRef.current) return;
-
-    await stopProctoring();
-
-    resetProctoring();
+  const handleReset = () => {
+    setSession(null);
+    setResult(null);
+    setAnswers({});
+    setViolations(0);
+    setCurrentIndex(0);
+    setError("");
+    setNotice("");
 
     endedRef.current = false;
+    timerTriggeredRef.current = false;
 
-    setProctoringEnded(false);
-    setQuizCompleted(false);
-
-    setCurrentQuestionIndex(0);
-    setSelectedAnswer(null);
-
-    setAnswers({});
-    setActionError("");
-
-    setCategory("All");
-    setDifficulty("All");
-
-    setReloadKey((previous) => previous + 1);
+    setReloadKey((value) => value + 1);
   };
 
-  // ========================================
-  // Helpers
-  // ========================================
+  const question =
+    session?.questions?.[currentIndex];
 
-  const getOptionText = (option) => {
-    if (typeof option === "string") {
-      return option;
-    }
+  const answeredCount =
+    Object.keys(answers).length;
 
-    return option?.text || "";
-  };
+  const totalQuestions =
+    session?.totalQuestions || 0;
 
-  const attempted = Object.keys(answers).length;
+  const violationLimit =
+    session?.proctoring?.violationLimit || 3;
 
-  const correct = Object.values(answers).filter(
-    (answer) => answer.isCorrect
-  ).length;
+  const selectedAnswer = question
+    ? answers[question.questionId]
+    : undefined;
 
-  const incorrect = attempted - correct;
-
-  const remaining = Math.max(
-    0,
-    questions.length - attempted
-  );
-
-  const accuracy =
-    attempted > 0
-      ? ((correct / attempted) * 100).toFixed(2)
-      : "0.00";
-
-  const progressPercentage =
-    questions.length > 0
-      ? Math.round(
-          (attempted / questions.length) * 100
-        )
-      : 0;
-
-  const currentQuestion =
-    questions[currentQuestionIndex];
-
-  const currentAnswer =
-    answers[currentQuestionIndex];
-
-  const isCurrentQuestionAnswered =
-    Boolean(currentAnswer);
-
-  const isLastQuestion =
-    currentQuestionIndex === questions.length - 1;
-
-  const controlsDisabled =
-    submitting ||
-    !isFullscreen ||
-    proctoringEnded;
-
-  const animationProps = reduceMotion
-    ? {}
-    : {
-        initial: {
-          opacity: 0,
-          y: 6,
-        },
-
-        animate: {
-          opacity: 1,
-          y: 0,
-        },
-
-        transition: {
-          duration: 0.22,
-        },
-      };
+  const progress = totalQuestions
+    ? (answeredCount / totalQuestions) * 100
+    : 0;
 
   // ========================================
-  // Category and Difficulty Filters
-  // ========================================
-
-  const renderFilters = () => (
-    <div className="quiz-filters">
-
-      <div className="quiz-filter-group">
-
-        <label htmlFor="quiz-category">
-          Category
-        </label>
-
-        <select
-          id="quiz-category"
-          value={category}
-          disabled={starting}
-          onChange={(event) =>
-            setCategory(event.target.value)
-          }
-        >
-          <option value="All">
-            All categories
-          </option>
-
-          {Object.keys(categories).map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
-
-      </div>
-
-      <div className="quiz-filter-group">
-
-        <label htmlFor="quiz-difficulty">
-          Difficulty
-        </label>
-
-        <select
-          id="quiz-difficulty"
-          value={difficulty}
-          disabled={starting}
-          onChange={(event) =>
-            setDifficulty(event.target.value)
-          }
-        >
-          <option value="All">All levels</option>
-          <option value="Easy">Easy</option>
-          <option value="Medium">Medium</option>
-          <option value="Hard">Hard</option>
-        </select>
-
-      </div>
-
-    </div>
-  );
-
-  // ========================================
-  // Loading Screen
-  // ========================================
-
-  if (loading) {
-    return (
-      <LearningLayout
-        title="MCQ Quiz"
-        subtitle="Test your technical knowledge."
-        eyebrow="Practice · Assess · Improve"
-      >
-        <div className="quiz-page">
-
-          <div className="quiz-loading">
-
-            <LoaderCircle
-              size={28}
-              className="quiz-spin"
-            />
-
-            <p>Loading quiz questions...</p>
-
-          </div>
-
-        </div>
-      </LearningLayout>
-    );
-  }
-
-  // ========================================
-  // Quiz Results
-  // ========================================
-
-  if (quizCompleted) {
-    return (
-      <LearningLayout
-        title="Quiz Results"
-        subtitle="Review your performance and learn from your answers."
-        eyebrow="Review · Learn · Improve"
-      >
-        <div className="quiz-page">
-
-          {/* Termination Warning */}
-
-          {proctoringEnded && (
-
-            <div
-              className="quiz-warning"
-              role="alert"
-            >
-
-              <ShieldAlert size={22} />
-
-              <div>
-                <strong>Quiz terminated</strong>
-
-                <p>
-                  Your quiz ended automatically after
-                  reaching the maximum of three
-                  proctoring violations.
-                </p>
-
-                <small>
-                  Recorded violations: {violationCount}/3
-                </small>
-              </div>
-
-            </div>
-
-          )}
-
-          {/* Result Summary */}
-
-          <motion.div
-            className="quiz-result-card"
-            {...animationProps}
-          >
-
-            <div
-              className={`quiz-result-icon ${
-                proctoringEnded ? "terminated" : ""
-              }`}
-            >
-              {proctoringEnded ? (
-                <ShieldAlert size={32} />
-              ) : (
-                <Trophy size={32} />
-              )}
-            </div>
-
-            <h2>
-              {proctoringEnded
-                ? "Quiz terminated"
-                : "Quiz completed"}
-            </h2>
-
-            <p>
-              {proctoringEnded
-                ? "Review your submitted answers below."
-                : "Review your results and keep improving."}
-            </p>
-
-            <div className="quiz-result-score">
-              {accuracy}%
-            </div>
-
-            <span className="quiz-result-caption">
-              Accuracy on submitted answers
-            </span>
-
-            <div className="quiz-result-stats">
-
-              <div>
-                <span>Correct</span>
-
-                <strong className="quiz-text-success">
-                  {correct}
-                </strong>
-              </div>
-
-              <div>
-                <span>Incorrect</span>
-
-                <strong className="quiz-text-danger">
-                  {incorrect}
-                </strong>
-              </div>
-
-              <div>
-                <span>Attempted</span>
-
-                <strong>
-                  {attempted}/{questions.length}
-                </strong>
-              </div>
-
-              <div>
-                <span>Unanswered</span>
-
-                <strong>{remaining}</strong>
-              </div>
-
-            </div>
-
-            <button
-              type="button"
-              className="quiz-btn quiz-btn-primary"
-              onClick={resetQuiz}
-            >
-              <RotateCcw size={16} />
-              Try another quiz
-            </button>
-
-          </motion.div>
-
-          {/* Answer Review */}
-
-          <div className="quiz-review-heading">
-
-            <div>
-              <h2>Answer review</h2>
-
-              <p>
-                Understand the correct answers
-                and explanations.
-              </p>
-            </div>
-
-            <span>
-              {questions.length} questions
-            </span>
-
-          </div>
-
-          {questions.map((question, questionIndex) => {
-            const answer = answers[questionIndex];
-
-            return (
-              <section
-                className="quiz-question-card quiz-review-card"
-                key={
-                  question.questionId ||
-                  questionIndex
-                }
-              >
-
-                <div className="quiz-question-meta">
-
-                  <span className="quiz-tag">
-                    Question {questionIndex + 1}
-                  </span>
-
-                  <span className="quiz-tag">
-                    {question.category}
-                  </span>
-
-                  <span
-                    className={`quiz-difficulty ${String(
-                      question.difficulty || ""
-                    ).toLowerCase()}`}
-                  >
-                    {question.difficulty}
-                  </span>
-
-                </div>
-
-                <h3 className="quiz-question-text">
-                  {question.question}
-                </h3>
-
-                <div className="quiz-options">
-
-                  {question.options.map(
-                    (option, optionIndex) => {
-                      const isCorrect =
-                        optionIndex ===
-                        question.correctAnswerIndex;
-
-                      const isSelected =
-                        answer != null &&
-                        optionIndex ===
-                          answer.selectedAnswerIndex;
-
-                      let optionClass =
-                        "quiz-option review-option";
-
-                      if (isCorrect) {
-                        optionClass += " correct";
-                      } else if (isSelected) {
-                        optionClass += " incorrect";
-                      }
-
-                      return (
-                        <div
-                          className={optionClass}
-                          key={optionIndex}
-                        >
-
-                          <span className="quiz-option-letter">
-                            {String.fromCharCode(
-                              65 + optionIndex
-                            )}
-                          </span>
-
-                          <span className="quiz-option-text">
-                            {getOptionText(option)}
-                          </span>
-
-                          {isCorrect && (
-                            <CheckCircle2 size={18} />
-                          )}
-
-                          {isSelected && !isCorrect && (
-                            <XCircle size={18} />
-                          )}
-
-                        </div>
-                      );
-                    }
-                  )}
-
-                </div>
-
-                {!answer ? (
-
-                  <div className="quiz-review-status neutral">
-
-                    <Info size={17} />
-
-                    Not attempted
-
-                  </div>
-
-                ) : (
-
-                  <div
-                    className={`quiz-review-status ${
-                      answer.isCorrect
-                        ? "correct"
-                        : "incorrect"
-                    }`}
-                  >
-
-                    {answer.isCorrect ? (
-                      <CheckCircle2 size={17} />
-                    ) : (
-                      <XCircle size={17} />
-                    )}
-
-                    {answer.isCorrect
-                      ? "Your answer is correct"
-                      : "Your answer is incorrect"}
-
-                  </div>
-
-                )}
-
-                {question.explanation && (
-
-                  <div className="quiz-explanation">
-
-                    <h4>
-                      <BookOpen size={16} />
-                      Explanation
-                    </h4>
-
-                    <p>
-                      {question.explanation}
-                    </p>
-
-                  </div>
-
-                )}
-
-              </section>
-            );
-          })}
-
-          <div className="quiz-bottom-actions">
-
-            <button
-              type="button"
-              className="quiz-btn quiz-btn-primary"
-              onClick={resetQuiz}
-            >
-              <RotateCcw size={16} />
-              Try another quiz
-            </button>
-
-          </div>
-
-        </div>
-      </LearningLayout>
-    );
-  }
-
-  // ========================================
-  // Quiz Termination Processing
-  // ========================================
-
-  if (proctoringEnded) {
-    return (
-      <div className="quiz-focus-screen">
-
-        <div className="quiz-loading">
-
-          <LoaderCircle
-            size={28}
-            className="quiz-spin"
-          />
-
-          <h2>Finalizing quiz...</h2>
-
-          <p>
-            Preparing your submitted answers.
-          </p>
-
-        </div>
-
-      </div>
-    );
-  }
-
-  // ========================================
-  // Quiz Start Screen
-  // ========================================
-
-  if (!isStarted) {
-    return (
-      <LearningLayout
-        title="MCQ Quiz"
-        subtitle="Test your knowledge in a focused quiz environment."
-        eyebrow="Practice · Assess · Improve"
-      >
-        <div className="quiz-page">
-
-          <motion.section
-            className="quiz-start-card"
-            {...animationProps}
-          >
-
-            <div className="quiz-start-icon">
-              <ShieldCheck size={30} />
-            </div>
-
-            <h2>Proctored quiz</h2>
-
-            <p className="quiz-start-description">
-              Choose your preferred category and
-              difficulty. Complete the quiz without
-              leaving fullscreen mode.
-            </p>
-
-            {renderFilters()}
-
-            <div className="quiz-available">
-
-              <ClipboardList size={19} />
-
-              <div>
-                <strong>
-                  {questions.length} questions available
-                </strong>
-
-                <span>
-                  Based on your selected filters
-                </span>
-              </div>
-
-            </div>
-
-            {/* Proctoring Rules */}
-
-            <div className="quiz-rules">
-
-              <h3>Quiz guidelines</h3>
-
-              <div className="quiz-rule">
-
-                <div className="quiz-rule-icon">
-                  <Maximize size={19} />
-                </div>
-
-                <div>
-                  <strong>Stay in fullscreen</strong>
-
-                  <p>
-                    Keep fullscreen mode active
-                    throughout the quiz.
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="quiz-rule">
-
-                <div className="quiz-rule-icon">
-                  <Monitor size={19} />
-                </div>
-
-                <div>
-                  <strong>Keep the quiz tab active</strong>
-
-                  <p>
-                    Avoid switching tabs or minimizing
-                    the browser.
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="quiz-rule">
-
-                <div className="quiz-rule-icon warning">
-                  <ShieldAlert size={19} />
-                </div>
-
-                <div>
-                  <strong>Maximum three violations</strong>
-
-                  <p>
-                    The quiz ends automatically
-                    after the third violation.
-                  </p>
-                </div>
-
-              </div>
-
-              <div className="quiz-rule">
-
-                <div className="quiz-rule-icon">
-                  <BookOpen size={19} />
-                </div>
-
-                <div>
-                  <strong>Review after completion</strong>
-
-                  <p>
-                    Correct answers and explanations
-                    are revealed at the end.
-                  </p>
-                </div>
-
-              </div>
-
-            </div>
-
-            {(warning || error || actionError) && (
-
-              <div
-                className="quiz-warning"
-                role="alert"
-              >
-                <AlertTriangle size={19} />
-
-                <p>
-                  {error || warning || actionError}
-                </p>
-              </div>
-
-            )}
-
-            {error ? (
-
-              <button
-                type="button"
-                className="quiz-btn quiz-btn-secondary quiz-full-width"
-                onClick={() =>
-                  setReloadKey(
-                    (previous) => previous + 1
-                  )
-                }
-              >
-                <RotateCcw size={17} />
-                Retry loading questions
-              </button>
-
-            ) : (
-
-              <button
-                type="button"
-                className="quiz-btn quiz-btn-primary quiz-full-width"
-                onClick={handleStartQuiz}
-                disabled={
-                  starting ||
-                  questions.length === 0
-                }
-              >
-
-                {starting ? (
-                  <LoaderCircle
-                    size={18}
-                    className="quiz-spin"
-                  />
-                ) : (
-                  <ShieldCheck size={18} />
-                )}
-
-                {starting
-                  ? "Entering fullscreen..."
-                  : "Start proctored quiz"}
-
-                {!starting && (
-                  <ArrowRight size={17} />
-                )}
-
-              </button>
-
-            )}
-
-            {!error && questions.length === 0 && (
-
-              <p className="quiz-no-questions">
-                No questions match these filters.
-                Try another category or difficulty.
-              </p>
-
-            )}
-
-            <p className="quiz-start-footer">
-              Fullscreen permission is required
-              to begin.
-            </p>
-
-          </motion.section>
-
-        </div>
-      </LearningLayout>
-    );
-  }
-
-  // ========================================
-  // Active Quiz Screen
+  // PAGE UI
   // ========================================
 
   return (
-    <div className="quiz-focus-screen">
+    <LearningLayout>
+      <motion.div
+        className="sq-page"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+      >
+        <header className="sq-header sq-header-flex">
+  <div>
+    <div className="sq-eyebrow">
+      <ShieldCheck size={16} />
+      SECURE LEARNING ASSESSMENT
+    </div>
 
-      {/* Focused Quiz Header */}
+    <h1>MCQ Practice Quiz</h1>
 
-      <header className="quiz-focus-header">
+    <p>
+      Test your knowledge, improve your
+      accuracy and track your progress.
+    </p>
+  </div>
 
-        <div className="quiz-focus-brand">
+  {(stage === "setup" ||
+    stage === "result") && (
+    <Link
+      to="/quiz/history"
+      className="sq-secondary sq-history-link"
+    >
+      <History size={18} />
+      Quiz History
+    </Link>
+  )}
+</header>
 
-          <ShieldCheck size={23} />
-
-          <div>
-            <strong>SmartInterview.</strong>
-
-            <span>Proctored MCQ Quiz</span>
+        {error && (
+          <div
+            className="sq-alert sq-error"
+            role="alert"
+          >
+            <AlertTriangle size={19} />
+            <span>{error}</span>
           </div>
+        )}
 
-        </div>
+        {/* LOADING */}
 
-        <span className="quiz-focus-label">
-          Focus mode
-        </span>
-
-      </header>
-
-      <main className="quiz-focus-container">
-
-        <div className="quiz-page">
-
-          <div className="quiz-active-heading">
-
-            <p className="quiz-eyebrow">
-              PRACTICE · ASSESS · IMPROVE
-            </p>
-
-            <h1>MCQ Quiz</h1>
-
-            <p>
-              Select the best answer and submit
-              before continuing.
-            </p>
-
+        {stage === "loading" && (
+          <div className="sq-card sq-center">
+            <LoaderCircle
+              className="sq-spinner"
+              size={30}
+            />
+            <p>Loading quiz configuration...</p>
           </div>
+        )}
 
-          {/* Proctoring Status */}
+        {/* INITIALIZATION ERROR */}
 
-          <div className="quiz-proctor-status">
-
-            <div
-              className={`quiz-fullscreen-status ${
-                isFullscreen ? "active" : "inactive"
-              }`}
+        {stage === "error" && (
+          <div className="sq-card sq-center">
+            <button
+              className="sq-primary"
+              onClick={handleReset}
             >
+              <RotateCcw size={17} />
+              Retry
+            </button>
+          </div>
+        )}
 
-              {isFullscreen ? (
-                <ShieldCheck size={19} />
-              ) : (
-                <ShieldAlert size={19} />
-              )}
+        {/* QUIZ CONFIGURATION */}
 
-              <span>
-                {isFullscreen
-                  ? "Fullscreen active"
-                  : "Fullscreen inactive"}
-              </span>
+        {stage === "setup" && (
+          <div className="sq-setup-grid">
+            <section className="sq-card">
+              <div className="sq-section-title">
+                <BookOpen size={22} />
+                <h2>Configure your quiz</h2>
+              </div>
 
-            </div>
+              <div className="sq-fields">
+                <label>
+                  Category
 
-            <div
-              className={`quiz-violations ${
-                violationCount > 0 ? "warning" : ""
-              }`}
-            >
-
-              <span>Violations</span>
-
-              <div className="quiz-violation-dots">
-
-                {[1, 2, 3].map((number) => (
-                  <span
-                    key={number}
-                    className={
-                      violationCount >= number
-                        ? "used"
-                        : ""
+                  <select
+                    value={category}
+                    onChange={(e) =>
+                      setCategory(e.target.value)
                     }
-                  />
-                ))}
+                  >
+                    <option value="all">
+                      All categories
+                    </option>
 
-              </div>
+                    {Object.entries(categories)
+                      .map(([name, count]) => (
+                        <option
+                          key={name}
+                          value={name}
+                        >
+                          {name} ({count})
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-              <strong>
-                {violationCount}/3
-              </strong>
+                <label>
+                  Difficulty
 
-            </div>
+                  <select
+                    value={difficulty}
+                    onChange={(e) =>
+                      setDifficulty(
+                        e.target.value
+                      )
+                    }
+                  >
+                    <option value="all">
+                      All difficulties
+                    </option>
 
-          </div>
+                    <option value="Easy">
+                      Easy
+                    </option>
 
-          {/* Violation Warning */}
+                    <option value="Medium">
+                      Medium
+                    </option>
 
-          {warning && (
+                    <option value="Hard">
+                      Hard
+                    </option>
+                  </select>
+                </label>
 
-            <div
-              className="quiz-warning"
-              role="alert"
-            >
+                <label>
+                  Number of questions
 
-              <AlertTriangle size={21} />
+                  <select
+                    value={questionCount}
+                    onChange={(e) =>
+                      setQuestionCount(
+                        Number(e.target.value)
+                      )
+                    }
+                  >
+                    {[5, 10, 15, 20, 30, 50, 100]
+                      .map((count) => (
+                        <option
+                          key={count}
+                          value={count}
+                        >
+                          {count} questions
+                        </option>
+                      ))}
+                  </select>
+                </label>
 
-              <div className="quiz-warning-content">
+                <label>
+                  Quiz duration
 
-                <strong>Proctoring warning</strong>
-
-                <p>{warning}</p>
-
-                <small>
-                  {Math.max(0, 3 - violationCount)}
-                  {" "}violation(s) remaining.
-                </small>
-
-              </div>
-
-              {isFullscreen && (
-
-                <button
-                  type="button"
-                  className="quiz-dismiss-btn"
-                  aria-label="Dismiss warning"
-                  onClick={() => setWarning("")}
-                >
-                  <X size={18} />
-                </button>
-
-              )}
-
-            </div>
-
-          )}
-
-          {/* Restore Fullscreen */}
-
-          {!isFullscreen && (
-
-            <div className="quiz-resume-panel">
-
-              <Maximize size={23} />
-
-              <div>
-                <strong>Return to fullscreen</strong>
-
-                <p>
-                  Quiz controls are paused until
-                  fullscreen mode is restored.
-                </p>
+                  <select
+                    value={durationMinutes}
+                    onChange={(e) =>
+                      setDurationMinutes(
+                        Number(e.target.value)
+                      )
+                    }
+                  >
+                    {[5, 10, 15, 20, 30, 45, 60]
+                      .map((minutes) => (
+                        <option
+                          key={minutes}
+                          value={minutes}
+                        >
+                          {minutes} minutes
+                        </option>
+                      ))}
+                  </select>
+                </label>
               </div>
 
               <button
-                type="button"
-                className="quiz-btn quiz-btn-primary"
-                onClick={resumeFullscreen}
+                className="sq-primary sq-full"
+                onClick={handleStart}
+                disabled={busy}
               >
-                Resume fullscreen
-              </button>
-
-            </div>
-
-          )}
-
-          {/* Quiz Statistics */}
-
-          <div className="quiz-stats">
-
-            <div className="quiz-stat">
-
-              <span>Total questions</span>
-
-              <strong>{questions.length}</strong>
-
-            </div>
-
-            <div className="quiz-stat">
-
-              <span>Submitted</span>
-
-              <strong className="quiz-text-accent">
-                {attempted}
-              </strong>
-
-            </div>
-
-            <div className="quiz-stat">
-
-              <span>Remaining</span>
-
-              <strong>{remaining}</strong>
-
-            </div>
-
-          </div>
-
-          {/* Quiz Progress */}
-
-          <div className="quiz-progress">
-
-            <div className="quiz-progress-heading">
-
-              <span>
-                Question {currentQuestionIndex + 1}
-                {" "}of {questions.length}
-              </span>
-
-              <strong>
-                {progressPercentage}% completed
-              </strong>
-
-            </div>
-
-            <div
-              className="quiz-progress-track"
-              role="progressbar"
-              aria-label="Quiz progress"
-              aria-valuenow={progressPercentage}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-
-              <motion.div
-                className="quiz-progress-fill"
-                initial={false}
-                animate={{
-                  width: `${progressPercentage}%`,
-                }}
-                transition={{
-                  duration: reduceMotion ? 0 : 0.3,
-                }}
-              />
-
-            </div>
-
-          </div>
-
-          {/* Question Card */}
-
-          {currentQuestion && (
-
-            <motion.section
-              key={currentQuestionIndex}
-              className="quiz-question-card"
-              {...animationProps}
-            >
-
-              <div className="quiz-question-meta">
-
-                <span className="quiz-tag">
-                  {currentQuestion.category}
-                </span>
-
-                <span className="quiz-topic">
-                  {currentQuestion.topic}
-                </span>
-
-                <span
-                  className={`quiz-difficulty ${String(
-                    currentQuestion.difficulty || ""
-                  ).toLowerCase()}`}
-                >
-                  {currentQuestion.difficulty}
-                </span>
-
-              </div>
-
-              <h2 className="quiz-question-text">
-                {currentQuestion.question}
-              </h2>
-
-              {/* Answer Options */}
-
-              <div
-                className="quiz-options"
-                role="group"
-                aria-label="Answer options"
-              >
-
-                {currentQuestion.options.map(
-                  (option, index) => {
-                    const isSelected =
-                      selectedAnswer === index;
-
-                    return (
-                      <button
-                        type="button"
-                        key={index}
-                        className={`quiz-option ${
-                          isSelected ? "selected" : ""
-                        }`}
-                        aria-pressed={isSelected}
-                        disabled={
-                          isCurrentQuestionAnswered ||
-                          controlsDisabled
-                        }
-                        onClick={() =>
-                          handleAnswerSelect(index)
-                        }
-                      >
-
-                        <span className="quiz-option-letter">
-                          {String.fromCharCode(
-                            65 + index
-                          )}
-                        </span>
-
-                        <span className="quiz-option-text">
-                          {getOptionText(option)}
-                        </span>
-
-                        {isSelected ? (
-                          <CheckCircle2 size={19} />
-                        ) : (
-                          <Circle size={19} />
-                        )}
-
-                      </button>
-                    );
-                  }
+                {busy ? (
+                  <LoaderCircle
+                    className="sq-spinner"
+                    size={18}
+                  />
+                ) : (
+                  <Maximize size={18} />
                 )}
 
+                {busy
+                  ? "Starting quiz..."
+                  : "Start proctored quiz"}
+              </button>
+            </section>
+
+            <aside className="sq-card sq-rules">
+              <ShieldCheck size={34} />
+
+              <h2>Assessment guidelines</h2>
+
+              <ul>
+                <li>
+                  Remain in fullscreen mode.
+                </li>
+
+                <li>
+                  Do not switch browser tabs.
+                </li>
+
+                <li>
+                  Three reported violations
+                  trigger automatic submission.
+                </li>
+
+                <li>
+                  Answers are saved automatically.
+                </li>
+
+                <li>
+                  The timer continues after
+                  refreshing or leaving the page.
+                </li>
+
+                <li>
+                  Correct answers are displayed
+                  after submission.
+                </li>
+              </ul>
+            </aside>
+          </div>
+        )}
+
+        {/* RESUME QUIZ */}
+
+        {stage === "resume" && session && (
+          <section className="sq-card sq-center">
+            <RotateCcw size={40} />
+
+            <h2>Unfinished quiz found</h2>
+
+            <p>{session.title}</p>
+
+            <div className="sq-resume-stats">
+              <div>
+                <strong>
+                  {formatTime(remainingSeconds)}
+                </strong>
+                <span>Remaining time</span>
               </div>
 
-              {/* Answer Saved */}
+              <div>
+                <strong>
+                  {answeredCount}/{totalQuestions}
+                </strong>
+                <span>Answered</span>
+              </div>
 
-              {isCurrentQuestionAnswered && (
+              <div>
+                <strong>
+                  {violations}/{violationLimit}
+                </strong>
+                <span>Violations</span>
+              </div>
+            </div>
 
-                <div
-                  className="quiz-answer-saved"
-                  role="status"
-                >
+            <button
+              className="sq-primary"
+              disabled={
+                busy ||
+                remainingSeconds === 0
+              }
+              onClick={handleResume}
+            >
+              <Maximize size={18} />
+              Resume quiz
+            </button>
 
-                  <CheckCircle2 size={18} />
+            <button
+              className="sq-secondary"
+              disabled={busy}
+              onClick={() =>
+                handleSubmit(
+                  remainingSeconds === 0
+                )
+              }
+            >
+              {remainingSeconds === 0
+                ? "Finalize expired quiz"
+                : "Submit unfinished quiz"}
+            </button>
+          </section>
+        )}
+
+        {/* ACTIVE QUIZ */}
+
+        {stage === "active" &&
+          session &&
+          question && (
+            <>
+              <div className="sq-status-bar">
+                <div>
+                  <ShieldCheck size={20} />
 
                   <span>
-                    Answer saved successfully.
-                    Results will be revealed after
-                    the quiz.
+                    Proctoring enabled
                   </span>
-
                 </div>
-
-              )}
-
-              {actionError && (
 
                 <div
-                  className="quiz-warning"
-                  role="alert"
-                >
-                  <AlertTriangle size={18} />
-                  <p>{actionError}</p>
-                </div>
-
-              )}
-
-              {/* Navigation */}
-
-              <div className="quiz-navigation">
-
-                <button
-                  type="button"
-                  className="quiz-btn quiz-btn-secondary"
-                  onClick={handlePreviousQuestion}
-                  disabled={
-                    currentQuestionIndex === 0 ||
-                    controlsDisabled
+                  className={
+                    remainingSeconds <= 60
+                      ? "sq-timer sq-danger"
+                      : "sq-timer"
                   }
                 >
-                  <ArrowLeft size={17} />
-                  Previous
-                </button>
+                  <Clock size={20} />
 
-                {!isCurrentQuestionAnswered ? (
+                  {formatTime(
+                    remainingSeconds
+                  )}
+                </div>
 
-                  <button
-                    type="button"
-                    className="quiz-btn quiz-btn-primary"
-                    onClick={handleSubmitAnswer}
-                    disabled={
-                      controlsDisabled ||
-                      selectedAnswer === null
-                    }
-                  >
+                <div className="sq-violation">
+                  <ShieldAlert size={19} />
 
-                    {submitting ? (
-                      <LoaderCircle
-                        size={17}
-                        className="quiz-spin"
-                      />
-                    ) : (
-                      <CheckCircle2 size={17} />
-                    )}
-
-                    {submitting
-                      ? "Submitting..."
-                      : "Submit answer"}
-
-                  </button>
-
-                ) : isLastQuestion ? (
-
-                  <button
-                    type="button"
-                    className="quiz-btn quiz-btn-primary"
-                    onClick={handleFinishQuiz}
-                    disabled={
-                      controlsDisabled ||
-                      attempted !== questions.length
-                    }
-                  >
-                    <CheckCircle2 size={17} />
-                    Finish quiz
-                  </button>
-
-                ) : (
-
-                  <button
-                    type="button"
-                    className="quiz-btn quiz-btn-primary"
-                    onClick={handleNextQuestion}
-                    disabled={controlsDisabled}
-                  >
-                    Next question
-                    <ArrowRight size={17} />
-                  </button>
-
-                )}
-
+                  {violations}/{violationLimit}
+                  {" violations"}
+                </div>
               </div>
 
-            </motion.section>
+              {warning && (
+                <div
+                  className="sq-alert sq-warning"
+                  role="alert"
+                >
+                  <AlertTriangle size={19} />
+                  {warning}
+                </div>
+              )}
 
+              {!isFullscreen && (
+                <div className="sq-alert sq-warning">
+                  <span>
+                    Restore fullscreen to
+                    continue answering.
+                  </span>
+
+                  <button
+                    className="sq-secondary"
+                    onClick={enterFullscreen}
+                  >
+                    <Maximize size={16} />
+                    Restore fullscreen
+                  </button>
+                </div>
+              )}
+
+              {submitRetry && (
+                <button
+                  className="sq-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    handleSubmit(true)
+                  }
+                >
+                  Retry submission
+                </button>
+              )}
+
+              <div className="sq-quiz-grid">
+                <section className="sq-card">
+                  <div className="sq-question-meta">
+                    <span>
+                      Question {currentIndex + 1}
+                      {" of "}
+                      {totalQuestions}
+                    </span>
+
+                    <span className="sq-tag">
+                      {question.difficulty}
+                    </span>
+
+                    <span className="sq-tag">
+                      {question.category}
+                    </span>
+                  </div>
+
+                  <motion.div
+                    key={question.questionId}
+                    initial={{ opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.2 }}
+                  >
+                    <h2 className="sq-question">
+                      {question.question}
+                    </h2>
+
+                    <div className="sq-options">
+                      {question.options.map(
+                        (option, index) => (
+                          <button
+                            key={index}
+                            type="button"
+                            aria-pressed={
+                              selectedAnswer === index
+                            }
+                            className={
+                              "sq-option " +
+                              (
+                                selectedAnswer === index
+                                  ? "sq-selected"
+                                  : ""
+                              )
+                            }
+                            disabled={
+                              busy ||
+                              !isFullscreen ||
+                              remainingSeconds === 0
+                            }
+                            onClick={() =>
+                              handleAnswer(
+                                question.questionId,
+                                index
+                              )
+                            }
+                          >
+                            <span className="sq-letter">
+                              {String.fromCharCode(
+                                65 + index
+                              )}
+                            </span>
+
+                            <span>{option}</span>
+
+                            {selectedAnswer === index && (
+                              <CheckCircle2
+                                size={19}
+                              />
+                            )}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </motion.div>
+
+                  <div className="sq-save-status">
+                    {busy ? (
+                      <>
+                        <LoaderCircle
+                          className="sq-spinner"
+                          size={15}
+                        />
+                        Processing...
+                      </>
+                    ) : (
+                      notice
+                    )}
+                  </div>
+
+                  <button
+                    className="sq-text-button"
+                    disabled={
+                      busy ||
+                      !isFullscreen ||
+                      remainingSeconds === 0 ||
+                      selectedAnswer === undefined
+                    }
+                    onClick={() =>
+                      handleAnswer(
+                        question.questionId,
+                        null
+                      )
+                    }
+                  >
+                    Clear answer
+                  </button>
+
+                  <div className="sq-navigation">
+                    <button
+                      className="sq-secondary"
+                      disabled={
+                        currentIndex === 0 ||
+                        busy
+                      }
+                      onClick={() =>
+                        setCurrentIndex(
+                          (index) => index - 1
+                        )
+                      }
+                    >
+                      <ArrowLeft size={17} />
+                      Previous
+                    </button>
+
+                    {currentIndex <
+                    totalQuestions - 1 ? (
+                      <button
+                        className="sq-primary"
+                        disabled={busy}
+                        onClick={() =>
+                          setCurrentIndex(
+                            (index) => index + 1
+                          )
+                        }
+                      >
+                        Next
+                        <ArrowRight size={17} />
+                      </button>
+                    ) : (
+                      <button
+                        className="sq-primary"
+                        disabled={busy}
+                        onClick={() =>
+                          handleSubmit(false)
+                        }
+                      >
+                        Finish quiz
+                        <CheckCircle2 size={17} />
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                {/* QUESTION NAVIGATOR */}
+
+                <aside className="sq-card sq-palette">
+                  <h3>Question navigator</h3>
+
+                  <p>
+                    {answeredCount} of{" "}
+                    {totalQuestions} answered
+                  </p>
+
+                  <div className="sq-progress">
+                    <div
+                      style={{
+                        width: `${progress}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="sq-question-grid">
+                    {session.questions.map(
+                      (item, index) => (
+                        <button
+                          key={item.questionId}
+                          disabled={busy}
+                          className={[
+                            "sq-number",
+                            answers[item.questionId]
+                              !== undefined
+                              ? "sq-answered"
+                              : "",
+                            currentIndex === index
+                              ? "sq-current"
+                              : "",
+                          ].join(" ")}
+                          onClick={() =>
+                            setCurrentIndex(index)
+                          }
+                        >
+                          {index + 1}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <div className="sq-legend">
+                    <span>
+                      <i className="sq-dot green" />
+                      Answered
+                    </span>
+
+                    <span>
+                      <i className="sq-dot gray" />
+                      Unanswered
+                    </span>
+                  </div>
+
+                  <button
+                    className="sq-primary sq-full"
+                    disabled={busy}
+                    onClick={() =>
+                      handleSubmit(false)
+                    }
+                  >
+                    Submit quiz
+                  </button>
+                </aside>
+              </div>
+            </>
           )}
 
-          {/* Quiz Information */}
+        {/* QUIZ RESULTS */}
 
-          <div className="quiz-footer-note">
+        {stage === "result" && result && (
+          <>
+            <section className="sq-card sq-result-hero">
+              <div className="sq-trophy">
+                <Trophy size={38} />
+              </div>
 
-            <Info size={16} />
+              <h2>
+                {result.status === "auto_submitted"
+                  ? "Quiz automatically submitted"
+                  : result.status === "expired"
+                  ? "Quiz time completed"
+                  : "Quiz completed"}
+              </h2>
 
-            <span>
-              Correct answers and explanations
-              will be available after completing
-              the quiz.
-            </span>
+              <p>{result.title}</p>
 
-          </div>
+              <div
+                className="sq-score-ring"
+                style={{
+                  background:
+                    `conic-gradient(
+                      #6366f1 ${result.percentage}%,
+                      #e2e8f0 0
+                    )`,
+                }}
+              >
+                <div>
+                  <strong>
+                    {result.percentage}%
+                  </strong>
 
-        </div>
+                  <span>
+                    {result.score}/
+                    {result.totalQuestions}
+                  </span>
+                </div>
+              </div>
 
-      </main>
+              <div className="sq-result-counts">
+                <span className="sq-success">
+                  {result.correctAnswers} correct
+                </span>
 
-    </div>
+                <span className="sq-danger">
+                  {result.incorrectAnswers} incorrect
+                </span>
+
+                <span>
+                  {result.unansweredQuestions}
+                  {" unanswered"}
+                </span>
+              </div>
+            </section>
+
+            <div className="sq-metric-grid">
+              <div className="sq-card sq-metric">
+                <Target size={23} />
+
+                <span>Accuracy</span>
+
+                <strong>
+                  {result.accuracy}%
+                </strong>
+              </div>
+
+              <div className="sq-card sq-metric">
+                <ListChecks size={23} />
+
+                <span>Completion</span>
+
+                <strong>
+                  {result.completionRate}%
+                </strong>
+              </div>
+
+              <div className="sq-card sq-metric">
+                <Clock size={23} />
+
+                <span>Time taken</span>
+
+                <strong>
+                  {formatTime(
+                    result.timeTakenSeconds
+                  )}
+                </strong>
+              </div>
+
+              <div className="sq-card sq-metric">
+                <ShieldAlert size={23} />
+
+                <span>Violations</span>
+
+                <strong>
+                  {result.proctoring
+                    .totalViolations}
+                </strong>
+              </div>
+            </div>
+
+            {result.proctoring
+              .flaggedForReview && (
+                <div className="sq-alert sq-warning">
+                  <ShieldAlert size={20} />
+
+                  This attempt has been flagged
+                  for administrator review.
+                </div>
+              )}
+
+            <section className="sq-card">
+              <h2>Answer review</h2>
+
+              <div className="sq-review-list">
+                {result.questions.map(
+                  (item, index) => (
+                    <article
+                      className="sq-review-item"
+                      key={item.questionId}
+                    >
+                      <div className="sq-review-heading">
+                        <span>
+                          Question {index + 1}
+                        </span>
+
+                        {item.isCorrect ? (
+                          <CheckCircle2
+                            className="sq-success"
+                            size={22}
+                          />
+                        ) : (
+                          <XCircle
+                            className="sq-danger"
+                            size={22}
+                          />
+                        )}
+                      </div>
+
+                      <h3>{item.question}</h3>
+
+                      <p>
+                        Your answer:{" "}
+                        <strong
+                          className={
+                            item.isCorrect
+                              ? "sq-success"
+                              : "sq-danger"
+                          }
+                        >
+                          {item.attempted
+                            ? item.options[
+                                item.selectedAnswerIndex
+                              ]
+                            : "Not answered"}
+                        </strong>
+                      </p>
+
+                      <p>
+                        Correct answer:{" "}
+                        <strong className="sq-success">
+                          {item.options[
+                            item.correctAnswerIndex
+                          ]}
+                        </strong>
+                      </p>
+
+                      {item.explanation && (
+                        <div className="sq-explanation">
+                          <strong>
+                            Explanation
+                          </strong>
+
+                          <p>
+                            {item.explanation}
+                          </p>
+                        </div>
+                      )}
+                    </article>
+                  )
+                )}
+              </div>
+            </section>
+
+            <button
+              className="sq-primary"
+              disabled={busy}
+              onClick={handleReset}
+            >
+              <RotateCcw size={18} />
+              Start another quiz
+            </button>
+          </>
+        )}
+      </motion.div>
+    </LearningLayout>
   );
 };
 

@@ -5,7 +5,17 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true },
     password: { type: String, required: true },
-
+    role: {
+    type: String,
+    enum: [
+        "student",
+        "admin",
+        "recruiter",
+        "placement_officer"
+    ],
+    default: "student",
+    required: true
+},
     // Interview Questions progress
     seenQuestions: { type: [Number], default: [] },       // questionNumbers seen
 

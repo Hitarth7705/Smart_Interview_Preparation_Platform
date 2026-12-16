@@ -1,0 +1,56 @@
+[
+  {
+    "questionId": 10001,
+    "category": "Arrays",
+    "topic": "Time Complexity",
+    "question": "What is the time complexity of accessing an array element by index?",
+    "options": [
+      {
+        "text": "O(n)",
+        "isCorrect": false
+      },
+      {
+        "text": "O(1)",
+        "isCorrect": true
+      },
+      {
+        "text": "O(log n)",
+        "isCorrect": false
+      },
+      {
+        "text": "O(n²)",
+        "isCorrect": false
+      }
+    ],
+    "correctAnswerIndex": 1,
+    "explanation": "Array elements are accessed directly using their index, requiring constant time.",
+    "difficulty": "Easy"
+  },
+  {
+    "questionId": 10002,
+    "category": "Stacks & Queues",
+    "topic": "Queue Operations",
+    "question": "Which principle does a queue follow?",
+    "options": [
+      {
+        "text": "LIFO",
+        "isCorrect": false
+      },
+      {
+        "text": "Random Access",
+        "isCorrect": false
+      },
+      {
+        "text": "FIFO",
+        "isCorrect": true
+      },
+      {
+        "text": "Binary Search",
+        "isCorrect": false
+      }
+    ],
+    "correctAnswerIndex": 2,
+    "explanation": "A queue follows First In First Out, meaning the first inserted element is removed first.",
+    "difficulty": "Easy"
+  }
+]
